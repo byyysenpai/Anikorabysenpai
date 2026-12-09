@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Shuffle,
 } from 'lucide-react';
+import { reportWatchClientError } from '../../services/senpaiManagerService';
 import { verifyEpisodeAvailability } from '../../services/watchCatalogueService';
 import {
   getSafeYouTubeWatchUrl,
@@ -199,6 +200,17 @@ export const YouTubeEpisodePlayer: React.FC<YouTubeEpisodePlayerProps> = ({
       if (cancelled || !result) return;
       setVerification(result);
       if (!result.reachable) {
+        void reportWatchClientError({
+          code: 'UNAVAILABLE',
+          message: result.message || 'Episode unavailable on official YouTube channel.',
+          anilistId: episode.seriesRootId ?? episode.anilistId,
+          animeTitle: episode.animeTitle,
+          seasonNumber: episode.seasonNumber,
+          episodeNumber: episode.episodeNumber,
+          episodeId: episode.id,
+          youtubeVideoId: episode.youtubeVideoId,
+          providerName: episode.providerName,
+        });
         setPlayerError({
           code: 'unavailable',
           title: 'Episode Currently Unavailable',
@@ -208,6 +220,17 @@ export const YouTubeEpisodePlayer: React.FC<YouTubeEpisodePlayerProps> = ({
           allowExternalYouTubeLink: false,
         });
       } else if (!result.embeddable) {
+        void reportWatchClientError({
+          code: 'EMBED_DISABLED',
+          message: result.message || 'Embedding disabled by publisher.',
+          anilistId: episode.seriesRootId ?? episode.anilistId,
+          animeTitle: episode.animeTitle,
+          seasonNumber: episode.seasonNumber,
+          episodeNumber: episode.episodeNumber,
+          episodeId: episode.id,
+          youtubeVideoId: episode.youtubeVideoId,
+          providerName: episode.providerName,
+        });
         setPlayerError({
           code: 'embed_disabled',
           title: 'In-App Embedding Disabled for This Episode',
@@ -320,7 +343,19 @@ export const YouTubeEpisodePlayer: React.FC<YouTubeEpisodePlayerProps> = ({
             onError: (event) => {
               if (cancelled) return;
               stopPolling();
-              setPlayerError(mapYouTubeErrorCode(event.data));
+              const mapped = mapYouTubeErrorCode(event.data);
+              void reportWatchClientError({
+                code: `YT_${event.data}`,
+                message: mapped.title,
+                anilistId: episode.seriesRootId ?? episode.anilistId,
+                animeTitle: episode.animeTitle,
+                seasonNumber: episode.seasonNumber,
+                episodeNumber: episode.episodeNumber,
+                episodeId: episode.id,
+                youtubeVideoId: episode.youtubeVideoId,
+                providerName: episode.providerName,
+              });
+              setPlayerError(mapped);
             },
           },
         });

@@ -429,9 +429,16 @@
         "channelId": { "type": "string", "minLength": 24, "maxLength": 24, "pattern": "^UC[a-zA-Z0-9_\\-]{22}$" },
         "channelHandle": { "type": "string", "minLength": 2, "maxLength": 64 },
         "channelUrl": { "type": "string", "minLength": 10, "maxLength": 200 },
-        "category": { "type": "string", "enum": ["muse-india", "ani-one-india", "other"] },
+        "officialWebsite": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["muse-india", "ani-one-india", "muse-asia", "ani-one-asia", "other"] },
         "supportedRegions": { "type": "array", "description": "Bounded list of up to 30 ISO region codes or GLOBAL." },
+        "supportedLanguages": { "type": "array", "description": "Bounded list of up to 10 supported language names." },
         "verifiedOfficial": { "type": "boolean" },
+        "verificationLevel": { "type": "string", "enum": ["discovered", "channel_verified", "rights_verified", "approved"] },
+        "rightsVerified": { "type": "boolean" },
+        "healthStatus": { "type": "string", "enum": ["healthy", "degraded", "error", "disabled"] },
+        "enabled": { "type": "boolean" },
+        "lastCheckedAt": { "type": "string", "maxLength": 40 },
         "verifiedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
         "notes": { "type": "string", "maxLength": 300 },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -449,6 +456,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "anilistId": { "type": "integer" },
+        "seriesRootId": { "type": "integer" },
         "animeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
         "providerId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "providerName": { "type": "string", "minLength": 2, "maxLength": 80 },
@@ -457,13 +465,27 @@
         "seasonNumber": { "type": "integer" },
         "episodeNumber": { "type": "integer" },
         "episodeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "thumbnailUrl": { "type": "string", "maxLength": 300 },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "durationSeconds": { "type": "integer" },
+        "viewCount": { "type": "integer" },
+        "playlistId": { "type": "string", "maxLength": 64 },
+        "playlistTitle": { "type": "string", "maxLength": 160 },
         "language": { "type": "string", "enum": ["Hindi", "English", "Japanese", "Tamil", "Telugu", "Other"] },
         "subtitles": { "type": "string", "maxLength": 80 },
         "regions": { "type": "array", "description": "Bounded list of up to 30 ISO region codes or GLOBAL." },
         "availabilityType": { "type": "string", "enum": ["free", "paid"] },
-        "verificationStatus": { "type": "string", "enum": ["verified", "unverified", "unavailable", "embed_disabled", "region_restricted"] },
+        "verificationStatus": { "type": "string", "enum": ["verified", "available", "unverified", "unavailable", "temporarily_unavailable", "removed", "embed_disabled", "region_restricted", "pending_review"] },
         "lastVerifiedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
         "embeddable": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "matchConfidence": { "type": "string", "enum": ["high", "medium", "low", "manual"] },
+        "matchReasoning": { "type": "string", "maxLength": 300 },
+        "contentType": { "type": "string", "enum": ["full_episode", "trailer", "pv", "clip", "recap", "opening_ending", "shorts", "livestream", "other"] },
+        "providerType": { "type": "string", "enum": ["youtube", "external_sdk"] },
+        "entryOrigin": { "type": "string", "enum": ["automatic", "manual", "playlist_import"] },
+        "adminLocked": { "type": "boolean" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -472,6 +494,31 @@
         "youtubeVideoId", "seasonNumber", "episodeNumber", "episodeTitle", "language",
         "regions", "availabilityType", "verificationStatus", "lastVerifiedAt", "embeddable",
         "updatedBy", "updatedAt"
+      ]
+    },
+    "WatchEpisodeDiscussionDoc": {
+      "title": "WatchEpisodeDiscussionDoc",
+      "description": "Spoiler-protected community discussion comment attached to an ANIKORA WATCH episode.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anilistId": { "type": "integer" },
+        "episodeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seasonNumber": { "type": "integer" },
+        "episodeNumber": { "type": "integer" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorPhotoURL": { "type": "string", "maxLength": 500 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "containsSpoiler": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "anilistId", "episodeId", "seasonNumber", "episodeNumber",
+        "authorId", "authorUsername", "authorHandle", "authorAvatarId",
+        "text", "containsSpoiler", "createdAt"
       ]
     },
     "WatchHistoryDoc": {
@@ -573,6 +620,10 @@
     "/watch_reports/{reportId}": {
       "schema": { "$ref": "#/entities/WatchReportDoc" },
       "description": "User-submitted broken/unavailable watch episode reports reviewed by platform admins."
+    },
+    "/watch_episode_discussions/{discussionId}": {
+      "schema": { "$ref": "#/entities/WatchEpisodeDiscussionDoc" },
+      "description": "Publicly readable spoiler-tagged episode discussion comments for ANIKORA WATCH."
     },
     "/publicProfiles/{uid}": {
       "schema": { "$ref": "#/entities/PublicProfile" },

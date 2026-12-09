@@ -292,3 +292,126 @@ export async function getAniListDetailsForSenpai(params: {
     return { found: false, source: 'anilist' };
   }
 }
+
+export interface WatchAniListCandidate {
+  id: number;
+  titleEnglish: string | null;
+  titleRomaji: string | null;
+  titleNative: string | null;
+  displayTitle: string;
+  synonyms: string[];
+  format: string | null;
+  status: string | null;
+  episodes: number | null;
+  seasonYear: number | null;
+  relations: Array<{
+    relationType: string;
+    id: number;
+    title: string;
+    format: string | null;
+    seasonYear: number | null;
+  }>;
+}
+
+interface RawWatchCandidateMedia {
+  id: number;
+  title?: { english?: string | null; romaji?: string | null; native?: string | null };
+  synonyms?: string[];
+  format?: string | null;
+  status?: string | null;
+  episodes?: number | null;
+  seasonYear?: number | null;
+  relations?: {
+    edges?: Array<{
+      relationType?: string | null;
+      node?: {
+        id: number;
+        type?: string | null;
+        format?: string | null;
+        seasonYear?: number | null;
+        title?: { english?: string | null; romaji?: string | null };
+      } | null;
+    }>;
+  };
+}
+
+/**
+ * Searches AniList for anime candidates matching a distributor upload title, including
+ * alternate titles, synonyms, format, episode count, and sequel/prequel relations so
+ * Season 1 / Season 2 / Season 3 / OVA / Movie entries are accurately disambiguated.
+ */
+export async function searchAniListCandidatesForWatch(
+  searchQuery: string,
+  perPage = 8
+): Promise<WatchAniListCandidate[]> {
+  const clean = searchQuery.trim().slice(0, 100);
+  if (!clean) return [];
+
+  const cacheKey = `watch_candidates:${clean.toLowerCase()}:${perPage}`;
+  const cached = readCache<WatchAniListCandidate[]>(cacheKey);
+  if (cached) return cached;
+
+  const query = `
+    query ($search: String, $perPage: Int) {
+      Page(page: 1, perPage: $perPage) {
+        media(type: ANIME, isAdult: false, search: $search, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+          id
+          title { english romaji native }
+          synonyms
+          format
+          status
+          episodes
+          seasonYear
+          relations {
+            edges {
+              relationType
+              node {
+                id
+                type
+                format
+                seasonYear
+                title { english romaji }
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await postAniList<{ Page?: { media?: RawWatchCandidateMedia[] } }>(query, {
+      search: clean,
+      perPage: Math.max(1, Math.min(12, perPage)),
+    });
+
+    const mapped: WatchAniListCandidate[] = (data.Page?.media || []).map((m) => ({
+      id: m.id,
+      titleEnglish: m.title?.english ?? null,
+      titleRomaji: m.title?.romaji ?? null,
+      titleNative: m.title?.native ?? null,
+      displayTitle: m.title?.english || m.title?.romaji || m.title?.native || `AniList #${m.id}`,
+      synonyms: (m.synonyms || []).slice(0, 8),
+      format: m.format ?? null,
+      status: m.status ?? null,
+      episodes: m.episodes ?? null,
+      seasonYear: m.seasonYear ?? null,
+      relations: (m.relations?.edges || [])
+        .filter((e) => e.node && e.node.type === 'ANIME' && ['SEQUEL', 'PREQUEL', 'PARENT', 'SIDE_STORY'].includes(e.relationType || ''))
+        .slice(0, 6)
+        .map((e) => ({
+          relationType: e.relationType || 'OTHER',
+          id: e.node!.id,
+          title: e.node!.title?.english || e.node!.title?.romaji || `#${e.node!.id}`,
+          format: e.node!.format ?? null,
+          seasonYear: e.node!.seasonYear ?? null,
+        })),
+    }));
+
+    writeCache(cacheKey, mapped);
+    return mapped;
+  } catch {
+    return [];
+  }
+}
+

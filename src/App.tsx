@@ -8,6 +8,7 @@ import { AnimeDetailView } from './components/AnimeDetailView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { InterestOnboardingModal } from './components/social/InterestOnboardingModal';
+import { FloatingSenpaiAdminCompanion } from './components/watch/FloatingSenpaiAdminCompanion';
 import { WatchAdminModal } from './components/watch/WatchAdminModal';
 import { AniverseProvider, useAniverse } from './context/AniverseContext';
 import { AuthProvider } from './context/AuthContext';
@@ -67,6 +68,7 @@ const AniverseRouter: React.FC = () => {
       {renderPage()}
       <InterestOnboardingModal />
       <WatchAdminModal />
+      <FloatingSenpaiAdminCompanion />
     </Layout>
   );
 };

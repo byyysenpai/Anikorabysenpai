@@ -13,6 +13,8 @@ import {
 import type { SenpaiMessage } from '../../types/senpai';
 
 const TOOL_LABELS: Record<string, { label: string; icon: 'anime' | 'arena' }> = {
+  query_anikora_watch_catalogue: { label: 'ANIKORA WATCH', icon: 'anime' },
+  get_senpai_admin_catalogue_report: { label: 'SENPAI Manager', icon: 'arena' },
   search_anilist_anime: { label: 'AniList Search', icon: 'anime' },
   get_anilist_anime_details: { label: 'AniList Details', icon: 'anime' },
   get_verified_arena_results: { label: 'Verified Arena', icon: 'arena' },

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -19,11 +19,15 @@ import { useAuth } from '../../context/AuthContext';
 import { useWatch } from '../../context/WatchContext';
 import { submitWatchEpisodeReport } from '../../services/watchCatalogueService';
 import {
+  formatCompactViews,
+  formatEpisodeDuration,
+  getYouTubeThumbnailUrl,
   WatchEpisodeRecord,
   WatchEpisodeReport,
   WatchLanguageOption,
   WatchProvider,
 } from '../../types/watch';
+import { EpisodeDiscussionPanel } from './EpisodeDiscussionPanel';
 import { YouTubeEpisodePlayer } from './YouTubeEpisodePlayer';
 
 interface WatchTheaterViewProps {
@@ -35,6 +39,7 @@ interface WatchTheaterViewProps {
   providers: WatchProvider[];
   onSelectEpisode: (episode: WatchEpisodeRecord) => void;
   onCloseTheater: () => void;
+  onEpisodeCompletedTracker?: (episode: WatchEpisodeRecord) => void;
 }
 
 const REPORT_REASONS: { value: WatchEpisodeReport['reason']; label: string }[] = [
@@ -54,17 +59,29 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
   providers,
   onSelectEpisode,
   onCloseTheater,
+  onEpisodeCompletedTracker,
 }) => {
   const { pushToast } = useAniverse();
   const { user } = useAuth();
-  const { getHistoryForAnime, recordWatchProgress, toggleEpisodeCompleted } = useWatch();
+  const {
+    getHistoryForAnime,
+    recordWatchProgress,
+    toggleEpisodeCompleted,
+    setPreferredLanguage,
+  } = useWatch();
 
   const [selectedSeason, setSelectedSeason] = useState<number>(activeEpisode.seasonNumber);
   const [showAllVersions, setShowAllVersions] = useState(false);
+  const [episodeEnded, setEpisodeEnded] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<WatchEpisodeReport['reason']>('unavailable');
   const [reportDetails, setReportDetails] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
+
+  useEffect(() => {
+    setSelectedSeason(activeEpisode.seasonNumber);
+    setEpisodeEnded(false);
+  }, [activeEpisode.id, activeEpisode.seasonNumber]);
 
   const history = getHistoryForAnime(anilistId);
   const completedSet = useMemo(
@@ -164,6 +181,7 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
   }, [episodes, selectedSeason, showAllVersions, activeEpisode.language, activeEpisode.providerId]);
 
   const handleSwitchLanguage = (lang: WatchLanguageOption) => {
+    setPreferredLanguage(lang);
     const exact = episodes.find(
       (ep) =>
         ep.language === lang &&
@@ -200,16 +218,20 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
   };
 
   const handleToggleComplete = async () => {
+    const markingDone = !isCurrentCompleted;
     await toggleEpisodeCompleted({
       anilistId,
       animeTitle,
       coverImageUrl,
       episode: activeEpisode,
     });
+    if (markingDone && onEpisodeCompletedTracker) {
+      onEpisodeCompletedTracker(activeEpisode);
+    }
     pushToast(
-      isCurrentCompleted
-        ? `Unmarked S${activeEpisode.seasonNumber} E${activeEpisode.episodeNumber} as completed.`
-        : `Marked S${activeEpisode.seasonNumber} E${activeEpisode.episodeNumber} as completed.`,
+      markingDone
+        ? `Marked S${activeEpisode.seasonNumber} E${activeEpisode.episodeNumber} as completed & synced to My Anime.`
+        : `Unmarked S${activeEpisode.seasonNumber} E${activeEpisode.episodeNumber} as completed.`,
       'success'
     );
   };
@@ -317,9 +339,57 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
                 durationSeconds: duration,
                 markCompleted: completed,
               });
+              if (completed && !isCurrentCompleted && onEpisodeCompletedTracker) {
+                onEpisodeCompletedTracker(activeEpisode);
+              }
+            }}
+            onEnded={() => {
+              setEpisodeEnded(true);
             }}
             onOpenReport={() => setReportOpen(true)}
           />
+
+          {/* Inline Up Next Banner Below Video Player (Zero Overlays on YouTube IFrame) */}
+          {episodeEnded && nextEpisode && (
+            <div className="rounded-2xl border border-[#FF6B00]/50 bg-gradient-to-r from-[#24161A] via-[#1B1726] to-[#131C2A] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF8533]">
+                  Episode Finished · Up Next in Season {nextEpisode.seasonNumber} ({nextEpisode.language})
+                </div>
+                <div className="text-sm font-extrabold text-white truncate">
+                  Episode {String(nextEpisode.episodeNumber).padStart(2, '0')}:{' '}
+                  {nextEpisode.episodeTitle}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {nextEpisode.providerName}
+                  {formatEpisodeDuration(nextEpisode.durationSeconds)
+                    ? ` · ${formatEpisodeDuration(nextEpisode.durationSeconds)}`
+                    : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEpisodeEnded(false)}
+                  className="px-3 py-2 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-300"
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEpisodeEnded(false);
+                    setSelectedSeason(nextEpisode.seasonNumber);
+                    onSelectEpisode(nextEpisode);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF6B00] hover:bg-[#FF8533] text-xs font-extrabold text-[#121216]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Play Next Episode
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Controls Bar Below Video (Zero Overlays on Video) */}
           <div className="rounded-2xl border border-white/10 bg-[#181822] p-3.5 space-y-3">
@@ -433,11 +503,26 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
               <span>
                 {activeEpisode.subtitles ? `Subtitles: ${activeEpisode.subtitles} · ` : ''}
+                {formatEpisodeDuration(activeEpisode.durationSeconds)
+                  ? `Runtime: ${formatEpisodeDuration(activeEpisode.durationSeconds)} · `
+                  : ''}
+                {formatCompactViews(activeEpisode.viewCount)
+                  ? `${formatCompactViews(activeEpisode.viewCount)} · `
+                  : ''}
                 Regions: {activeEpisode.regions.join(', ')} ·{' '}
                 {activeEpisode.availabilityType === 'free' ? 'Free Official Stream' : 'Paid / Membership'}
+                {activeEpisode.publishedAt
+                  ? ` · Uploaded ${new Date(activeEpisode.publishedAt).toLocaleDateString()}`
+                  : ''}
               </span>
               <span>Official YouTube IFrame Player</span>
             </div>
+
+            {activeEpisode.description && (
+              <p className="text-xs text-slate-300 leading-relaxed pt-2 border-t border-white/8 line-clamp-3">
+                {activeEpisode.description}
+              </p>
+            )}
           </div>
 
           {/* Inline Report Broken Episode Drawer */}
@@ -506,6 +591,9 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
               )}
             </form>
           )}
+
+          {/* Spoiler-Protected Episode Discussions */}
+          <EpisodeDiscussionPanel episode={activeEpisode} />
         </div>
 
         {/* Episode Selector Sidebar */}
@@ -532,22 +620,45 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
             ) : null}
           </div>
 
-          {seasons.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {seasons.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setSelectedSeason(s)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                    selectedSeason === s
-                      ? 'bg-[#FF6B00] text-[#121216]'
-                      : 'bg-[#111118] text-slate-300 hover:text-white border border-white/10'
-                  }`}
-                >
-                  Season {s}
-                </button>
-              ))}
+          {seasons.length > 0 && (
+            <div className="space-y-1">
+              <label
+                htmlFor="theater-season-select"
+                className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
+              >
+                Season Selector
+              </label>
+              <select
+                id="theater-season-select"
+                value={selectedSeason}
+                onChange={(e) => {
+                  const nextSeason = Number(e.target.value);
+                  setSelectedSeason(nextSeason);
+                  const firstInSeason =
+                    episodes.find(
+                      (ep) =>
+                        ep.seasonNumber === nextSeason &&
+                        ep.language === activeEpisode.language &&
+                        ep.providerId === activeEpisode.providerId
+                    ) ??
+                    episodes.find((ep) => ep.seasonNumber === nextSeason);
+                  if (firstInSeason && firstInSeason.id !== activeEpisode.id) {
+                    onSelectEpisode(firstInSeason);
+                  }
+                }}
+                className="w-full h-9 px-2.5 rounded-xl bg-[#111118] border border-[#FF6B00]/40 text-xs font-bold text-white focus:border-[#FF6B00]"
+              >
+                {seasons.map((s) => {
+                  const countInSeason = new Set(
+                    episodes.filter((ep) => ep.seasonNumber === s).map((ep) => ep.episodeNumber)
+                  ).size;
+                  return (
+                    <option key={s} value={s}>
+                      Season {s} · {countInSeason} {countInSeason === 1 ? 'ep' : 'eps'}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
           )}
 
@@ -555,33 +666,36 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
             {sidebarEpisodes.map((ep) => {
               const isActive = ep.id === activeEpisode.id;
               const isDone = completedSet.has(ep.id);
+              const thumb = ep.thumbnailUrl || getYouTubeThumbnailUrl(ep.youtubeVideoId);
               return (
                 <button
                   key={ep.id}
                   type="button"
                   onClick={() => onSelectEpisode(ep)}
-                  className={`w-full p-2.5 rounded-xl border text-left flex items-center gap-3 transition-all ${
+                  className={`w-full p-2 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
                     isActive
                       ? 'bg-[#FF6B00]/16 border-[#FF6B00]/65 shadow-sm shadow-orange-500/20'
                       : 'bg-[#111118] border-white/8 hover:border-white/25 hover:bg-[#1C1C28]'
                   }`}
                 >
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono text-xs font-extrabold shrink-0 ${
-                      isActive
-                        ? 'bg-[#FF6B00] text-[#121216]'
-                        : isDone
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
-                          : 'bg-[#1D1D29] text-slate-300'
-                    }`}
-                  >
-                    {isActive ? (
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    ) : isDone ? (
-                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                    ) : (
-                      ep.episodeNumber
-                    )}
+                  <div className="w-16 h-10 rounded-lg overflow-hidden bg-black relative shrink-0 border border-white/10">
+                    <img
+                      src={thumb}
+                      alt={`Ep ${ep.episodeNumber}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                      {isActive ? (
+                        <Play className="w-3.5 h-3.5 text-[#FF8533] fill-[#FF8533]" />
+                      ) : isDone ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-300 stroke-[2.5]" />
+                      ) : (
+                        <span className="font-mono text-[10px] font-extrabold text-white">
+                          E{ep.episodeNumber}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="min-w-0 flex-1">
                     <div
@@ -593,7 +707,11 @@ export const WatchTheaterView: React.FC<WatchTheaterViewProps> = ({
                     </div>
                     <div className="text-[10px] text-slate-400 truncate">
                       {ep.language}
-                      {ep.subtitles ? ` · ${ep.subtitles}` : ''} · {ep.providerName}
+                      {formatEpisodeDuration(ep.durationSeconds)
+                        ? ` · ${formatEpisodeDuration(ep.durationSeconds)}`
+                        : ''}
+                      {' · '}
+                      {ep.providerName}
                     </div>
                   </div>
                 </button>

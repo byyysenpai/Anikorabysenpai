@@ -71,9 +71,9 @@ const STARTER_PROMPTS = [
   {
     icon: Tv,
     accent: 'text-[#FF8533]',
-    title: 'Personalized Anime Pick',
+    title: 'ANIKORA WATCH Guide',
     prompt:
-      'Recommend 3 top-rated anime I should watch next based on my watchlist, avoiding anything I already completed.',
+      'Which anime episodes are available in Hindi on ANIKORA WATCH right now, and where can I watch Reincarnated as a Sword Season 2?',
   },
   {
     icon: Swords,
@@ -84,9 +84,9 @@ const STARTER_PROMPTS = [
   {
     icon: Wand2,
     accent: 'text-[#22D3EE]',
-    title: 'Social Post & Caption Studio',
+    title: 'Personalized Anime Pick',
     prompt:
-      'Help me write a punchy ANIKORA social post and 6 hashtags celebrating my favorite anime arc this season.',
+      'Recommend 3 top-rated anime I should watch next based on my watchlist, avoiding anything I already completed.',
   },
   {
     icon: Compass,
@@ -101,6 +101,8 @@ const ADMIN_INSTAGRAM_PROMPT =
   "Create an official ANIKORA Instagram announcement draft for this week's Arena winner using verified Arena results, including headline, caption, and hashtags for admin review.";
 
 const TOOL_STATUS_LABELS: Record<string, string> = {
+  query_anikora_watch_catalogue: 'Checking ANIKORA WATCH catalogue...',
+  get_senpai_admin_catalogue_report: 'Loading SENPAI Manager health report...',
   search_anilist_anime: 'Searching AniList catalog...',
   get_anilist_anime_details: 'Fetching verified anime metadata...',
   get_verified_arena_results: 'Checking verified Arena records...',

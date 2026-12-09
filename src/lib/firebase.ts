@@ -1,6 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  type Firestore,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -10,8 +16,22 @@ export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// CRITICAL: Connect to the named Firestore database provisioned for ANIVERSE
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// CRITICAL: Connect to the named Firestore database provisioned for ANIKORA.
+// Enable automatic long-polling detection so browsers behind proxies, VPNs, or
+// iframe networks do not fail with WebChannel [code=unavailable] / offline errors.
+function initNamedFirestore(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = initNamedFirestore();
 
 export enum OperationType {
   CREATE = 'create',
@@ -94,7 +114,15 @@ async function testConnection(): Promise<void> {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration: Firestore client is offline.');
+      // Allow one brief retry in case auto-detect long-polling was still negotiating transport
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryError) {
+        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration: Firestore client is offline.');
+        }
+      }
     }
     // Permission denied on test/connection is expected under default-deny rules and confirms online reachability.
   }

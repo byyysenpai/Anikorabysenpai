@@ -28,6 +28,7 @@ import { DEFAULT_DISCOVER_FILTERS, useAniverse } from '../context/AniverseContex
 import { useAuth } from '../context/AuthContext';
 import { useWatch } from '../context/WatchContext';
 import { dedupeMedia, searchAndFilterAnime } from '../services/anilistApi';
+import { adminFetchSenpaiManagerDashboard } from '../services/senpaiManagerService';
 import {
   FuzzySearchMatch,
   getHighlightSegments,
@@ -51,6 +52,7 @@ import {
   WatchLanguageFilter,
   WatchRegionFilter,
 } from '../types/watch';
+import { WatchHubSection } from '../components/watch/WatchHubSection';
 
 const PER_PAGE = 24;
 const YEAR_OPTIONS = Array.from({ length: 47 }, (_, i) => 2026 - i); // 2026 down to 1980
@@ -89,8 +91,29 @@ export const DiscoverPage: React.FC = () => {
     watchHistory,
     getMatchingAnimeIds,
     getAllPlayableAnimeIds,
+    adminModalOpen,
     setAdminModalOpen,
   } = useWatch();
+
+  const [senpaiUnreadAlerts, setSenpaiUnreadAlerts] = useState(0);
+
+  useEffect(() => {
+    if (!isPlatformAdmin) {
+      setSenpaiUnreadAlerts(0);
+      return;
+    }
+    let cancelled = false;
+    adminFetchSenpaiManagerDashboard()
+      .then((snap) => {
+        if (!cancelled) setSenpaiUnreadAlerts(snap.unreadNotificationCount);
+      })
+      .catch(() => {
+        // Non-blocking badge fetch
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPlatformAdmin, adminModalOpen]);
 
   const watchFilters = discoverFilters.watch ?? DEFAULT_WATCH_FILTERS;
 
@@ -131,11 +154,18 @@ export const DiscoverPage: React.FC = () => {
         language: 'all',
         accessType: 'all',
       });
-    } else if (val === 'muse-india' || val === 'ani-one-india' || val === 'other') {
+    } else if (
+      val === 'muse-india' ||
+      val === 'ani-one-india' ||
+      val === 'muse-asia' ||
+      val === 'ani-one-asia' ||
+      val === 'other'
+    ) {
       updateWatchFilters({ availability: 'available', provider: val });
     }
   };
 
+  const [discoverMode, setDiscoverMode] = useState<'catalogue' | 'watch-hub'>('catalogue');
   const [searchInput, setSearchInput] = useState(discoverFilters.search);
   const [items, setItems] = useState<AnimeMedia[]>([]);
   const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
@@ -515,7 +545,34 @@ export const DiscoverPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Switch between Full AniList Catalogue and ANIKORA WATCH Streaming Hub */}
+          <div className="inline-flex items-center rounded-xl border border-white/12 bg-[#0E1626] p-1">
+            <button
+              type="button"
+              onClick={() => setDiscoverMode('catalogue')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                discoverMode === 'catalogue'
+                  ? 'bg-teal-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Full Catalogue
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiscoverMode('watch-hub')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                discoverMode === 'watch-hub'
+                  ? 'bg-[#FF6B00] text-[#121216]'
+                  : 'text-orange-200 hover:text-white'
+              }`}
+            >
+              <Tv className="w-3.5 h-3.5" />
+              Watch Hub ({playableCountInRegion})
+            </button>
+          </div>
+
           {isPlatformAdmin && (
             <button
               type="button"
@@ -523,7 +580,12 @@ export const DiscoverPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#FF6B00]/45 bg-[#FF6B00]/12 hover:bg-[#FF6B00]/22 text-xs font-bold text-[#FF9B4D] transition-colors whitespace-nowrap"
             >
               <Settings2 className="w-3.5 h-3.5" />
-              Manage Watch Catalogue
+              Admin &amp; SENPAI Manager
+              {senpaiUnreadAlerts > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-extrabold leading-none">
+                  {senpaiUnreadAlerts}
+                </span>
+              )}
             </button>
           )}
 
@@ -540,13 +602,33 @@ export const DiscoverPage: React.FC = () => {
             {contentFilter === 'safe' ? 'Safe Mode: On' : 'Standard (No 18+)'}
           </button>
 
-          {resultSummaryLabel && (
+          {discoverMode === 'catalogue' && resultSummaryLabel && (
             <div className="text-xs font-mono font-semibold text-teal-300 tabular-nums">
               {resultSummaryLabel}
             </div>
           )}
         </div>
       </div>
+
+      {/* Dedicated ANIKORA WATCH Discovery Hub Mode */}
+      {discoverMode === 'watch-hub' && (
+        <WatchHubSection
+          region={watchFilters.region}
+          onJumpToFilteredCatalogue={(patch) => {
+            setDiscoverMode('catalogue');
+            setDiscoverFilters((prev) => ({
+              ...prev,
+              genres: patch.genre ? [patch.genre] : prev.genres,
+              watch: {
+                ...(prev.watch ?? DEFAULT_WATCH_FILTERS),
+                availability: 'available',
+                provider: patch.provider ?? 'all',
+                language: patch.language ?? 'all',
+              },
+            }));
+          }}
+        />
+      )}
 
       {/* Continue Watching Strip (ANIKORA WATCH) */}
       {watchHistory.length > 0 && (
@@ -963,6 +1045,8 @@ export const DiscoverPage: React.FC = () => {
                 <option value="unavailable">Not currently available</option>
                 <option value="muse-india">Muse India (Official)</option>
                 <option value="ani-one-india">Ani-One India (Official)</option>
+                <option value="muse-asia">Muse Asia (Official)</option>
+                <option value="ani-one-asia">Ani-One Asia (Official)</option>
                 <option value="other">Other verified YouTube sources</option>
               </select>
             </div>
@@ -993,10 +1077,12 @@ export const DiscoverPage: React.FC = () => {
                 className="w-full h-9 px-3 rounded-xl bg-[#0B1220] border border-slate-400/20 text-xs font-semibold text-slate-100 focus:border-[#22D3EE]"
               >
                 <option value="all">All languages</option>
-                <option value="Hindi">Hindi</option>
-                <option value="English">English</option>
-                <option value="Japanese">Japanese</option>
-                <option value="Other">Other available languages (Tamil, Telugu...)</option>
+                <option value="Hindi">Hindi Dub</option>
+                <option value="Japanese">Japanese (Sub)</option>
+                <option value="Tamil">Tamil Dub</option>
+                <option value="Telugu">Telugu Dub</option>
+                <option value="English">English Dub</option>
+                <option value="Other">Other languages</option>
               </select>
             </div>
 

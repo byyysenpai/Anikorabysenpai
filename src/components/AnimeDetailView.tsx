@@ -36,7 +36,13 @@ import {
   getSafeYouTubeEmbedUrl,
 } from '../types/anime';
 import { WatchStatus } from '../types/user';
-import { WatchEpisodeRecord, WatchLanguageOption } from '../types/watch';
+import {
+  formatCompactViews,
+  formatEpisodeDuration,
+  getYouTubeThumbnailUrl,
+  WatchEpisodeRecord,
+  WatchLanguageOption,
+} from '../types/watch';
 import { AnimeArtwork, UserAvatar } from './AnimeArtwork';
 import { AnimeCard } from './AnimeCard';
 import { EmptyState, ErrorState } from './StateViews';
@@ -70,10 +76,12 @@ export const AnimeDetailView: React.FC<{
   const { isPlatformAdmin } = useAuth();
   const {
     providers,
+    preferredLanguage,
+    setPreferredLanguage,
     getEpisodesForAnime,
     getHistoryForAnime,
     recordWatchProgress,
-    setAdminModalOpen,
+    openAdminForAnime,
   } = useWatch();
 
   const [detail, setDetail] = useState<AnimeDetail | null>(null);
@@ -81,19 +89,36 @@ export const AnimeDetailView: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [showTrailerEmbed, setShowTrailerEmbed] = useState(false);
 
+  const relatedTvIds = useMemo(() => {
+    if (!detail?.relations) return [];
+    return detail.relations
+      .filter(
+        (rel) =>
+          (rel.relationType === 'SEQUEL' || rel.relationType === 'PREQUEL') &&
+          (rel.format === 'TV' || rel.format === 'ONA' || rel.format === 'TV_SHORT')
+      )
+      .map((rel) => rel.id);
+  }, [detail?.relations]);
+
   const verifiedEpisodes = useMemo(
-    () => getEpisodesForAnime(animeId),
-    [getEpisodesForAnime, animeId]
+    () => getEpisodesForAnime(animeId, false, relatedTvIds),
+    [getEpisodesForAnime, animeId, relatedTvIds]
   );
   const animeWatchHistory = getHistoryForAnime(animeId);
 
   const [activeWatchEpisode, setActiveWatchEpisode] = useState<WatchEpisodeRecord | null>(() => {
     if (!initialEpisodeId) return null;
     const found = verifiedEpisodes.find((ep) => ep.id === initialEpisodeId);
-    return found ?? verifiedEpisodes[0] ?? null;
+    if (found) return found;
+    if (preferredLanguage) {
+      const pref = verifiedEpisodes.find((ep) => ep.language === preferredLanguage);
+      if (pref) return pref;
+    }
+    return verifiedEpisodes[0] ?? null;
   });
   const [selectedSeasonTab, setSelectedSeasonTab] = useState<number | null>(null);
-  const [selectedLanguageTab, setSelectedLanguageTab] = useState<WatchLanguageOption | 'ALL'>('ALL');
+  const [selectedLanguageTab, setSelectedLanguageTab] = useState<WatchLanguageOption | 'ALL' | null>(null);
+  const [selectedProviderTab, setSelectedProviderTab] = useState<string>('ALL');
 
   const entry = state.watchlist[String(animeId)];
   const [personalNote, setPersonalNote] = useState(entry?.personalReview ?? '');
@@ -106,6 +131,9 @@ export const AnimeDetailView: React.FC<{
     setLoading(true);
     setError(null);
     setShowTrailerEmbed(false);
+    setSelectedSeasonTab(null);
+    setSelectedLanguageTab(null);
+    setSelectedProviderTab('ALL');
     try {
       const data = await fetchAnimeDetailById(animeId);
       setDetail(data);
@@ -128,14 +156,46 @@ export const AnimeDetailView: React.FC<{
   useEffect(() => {
     if (initialEpisodeId && !activeWatchEpisode && verifiedEpisodes.length > 0) {
       const found = verifiedEpisodes.find((ep) => ep.id === initialEpisodeId);
-      setActiveWatchEpisode(found ?? verifiedEpisodes[0] ?? null);
+      const chosen = found ?? verifiedEpisodes[0] ?? null;
+      if (chosen) {
+        setActiveWatchEpisode(chosen);
+        setSelectedSeasonTab(chosen.seasonNumber);
+      }
     }
   }, [initialEpisodeId, activeWatchEpisode, verifiedEpisodes]);
 
+  // Group seasons and compute unique episode counts per season
+  const seasonSummaries = useMemo(() => {
+    const map = new Map<
+      number,
+      {
+        seasonNumber: number;
+        totalUploads: number;
+        uniqueEpisodeNumbers: Set<number>;
+        languages: Set<WatchLanguageOption>;
+        providers: Set<string>;
+      }
+    >();
+    for (const ep of verifiedEpisodes) {
+      const curr = map.get(ep.seasonNumber) ?? {
+        seasonNumber: ep.seasonNumber,
+        totalUploads: 0,
+        uniqueEpisodeNumbers: new Set<number>(),
+        languages: new Set<WatchLanguageOption>(),
+        providers: new Set<string>(),
+      };
+      curr.totalUploads += 1;
+      curr.uniqueEpisodeNumbers.add(ep.episodeNumber);
+      curr.languages.add(ep.language);
+      curr.providers.add(ep.providerName);
+      map.set(ep.seasonNumber, curr);
+    }
+    return Array.from(map.values()).sort((a, b) => a.seasonNumber - b.seasonNumber);
+  }, [verifiedEpisodes]);
+
   const watchSeasons = useMemo(
-    () =>
-      Array.from(new Set(verifiedEpisodes.map((ep) => ep.seasonNumber))).sort((a, b) => a - b),
-    [verifiedEpisodes]
+    () => seasonSummaries.map((s) => s.seasonNumber),
+    [seasonSummaries]
   );
 
   const watchLanguages = useMemo(
@@ -156,24 +216,81 @@ export const AnimeDetailView: React.FC<{
     [verifiedEpisodes]
   );
 
-  const activeSeason = selectedSeasonTab ?? watchSeasons[0] ?? 1;
+  // Default to the season matching this exact AniList ID if multiple seasons exist, otherwise first season
+  const defaultSeasonForPage = useMemo(() => {
+    const directMatch = verifiedEpisodes.find((ep) => ep.anilistId === animeId);
+    if (directMatch) return directMatch.seasonNumber;
+    return watchSeasons[0] ?? 1;
+  }, [verifiedEpisodes, animeId, watchSeasons]);
+
+  const activeSeason =
+    selectedSeasonTab !== null && watchSeasons.includes(selectedSeasonTab)
+      ? selectedSeasonTab
+      : defaultSeasonForPage;
+
+  const seasonEpisodes = useMemo(
+    () => verifiedEpisodes.filter((ep) => ep.seasonNumber === activeSeason),
+    [verifiedEpisodes, activeSeason]
+  );
+
+  const seasonLanguages = useMemo(
+    () => Array.from(new Set(seasonEpisodes.map((ep) => ep.language))) as WatchLanguageOption[],
+    [seasonEpisodes]
+  );
+
+  const seasonProviders = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>();
+    for (const ep of seasonEpisodes) {
+      if (!map.has(ep.providerId)) map.set(ep.providerId, { id: ep.providerId, name: ep.providerName });
+    }
+    return Array.from(map.values());
+  }, [seasonEpisodes]);
+
+  // Keep selectedLanguageTab valid when switching seasons; default to one clean edition so languages are never mixed unintentionally
+  const effectiveLanguage: WatchLanguageOption | 'ALL' = useMemo(() => {
+    if (selectedLanguageTab === 'ALL') return 'ALL';
+    if (selectedLanguageTab && seasonLanguages.includes(selectedLanguageTab)) {
+      return selectedLanguageTab;
+    }
+    if (seasonLanguages.length === 1) return seasonLanguages[0];
+    if (preferredLanguage && seasonLanguages.includes(preferredLanguage)) {
+      return preferredLanguage;
+    }
+    return seasonLanguages[0] ?? 'ALL';
+  }, [selectedLanguageTab, seasonLanguages, preferredLanguage]);
+
+  const effectiveProvider = useMemo(() => {
+    if (
+      selectedProviderTab !== 'ALL' &&
+      seasonProviders.some((p) => p.id === selectedProviderTab)
+    ) {
+      return selectedProviderTab;
+    }
+    return 'ALL';
+  }, [selectedProviderTab, seasonProviders]);
 
   const filteredDetailEpisodes = useMemo(() => {
-    return verifiedEpisodes.filter((ep) => {
-      if (ep.seasonNumber !== activeSeason) return false;
-      if (selectedLanguageTab !== 'ALL' && ep.language !== selectedLanguageTab) return false;
-      return true;
-    });
-  }, [verifiedEpisodes, activeSeason, selectedLanguageTab]);
+    return seasonEpisodes
+      .filter((ep) => {
+        if (effectiveLanguage !== 'ALL' && ep.language !== effectiveLanguage) return false;
+        if (effectiveProvider !== 'ALL' && ep.providerId !== effectiveProvider) return false;
+        return true;
+      })
+      .sort((a, b) => a.episodeNumber - b.episodeNumber);
+  }, [seasonEpisodes, effectiveLanguage, effectiveProvider]);
 
   const resumeEpisode = useMemo(() => {
-    if (!animeWatchHistory) return verifiedEpisodes[0] ?? null;
-    return (
-      verifiedEpisodes.find((ep) => ep.id === animeWatchHistory.lastEpisodeId) ??
-      verifiedEpisodes[0] ??
-      null
-    );
-  }, [animeWatchHistory, verifiedEpisodes]);
+    if (animeWatchHistory) {
+      const found = verifiedEpisodes.find((ep) => ep.id === animeWatchHistory.lastEpisodeId);
+      if (found) return found;
+    }
+    if (filteredDetailEpisodes.length > 0) return filteredDetailEpisodes[0];
+    if (preferredLanguage) {
+      const pref = verifiedEpisodes.find((ep) => ep.language === preferredLanguage);
+      if (pref) return pref;
+    }
+    return verifiedEpisodes[0] ?? null;
+  }, [animeWatchHistory, verifiedEpisodes, filteredDetailEpisodes, preferredLanguage]);
 
   const completedWatchIds = useMemo(
     () => new Set(animeWatchHistory?.completedEpisodeIds ?? []),
@@ -323,6 +440,15 @@ export const AnimeDetailView: React.FC<{
           providers={providers}
           onSelectEpisode={startWatchingEpisode}
           onCloseTheater={() => setActiveWatchEpisode(null)}
+          onEpisodeCompletedTracker={(completedEp) => {
+            const currentWatched = entry?.episodesWatched ?? 0;
+            const nextWatched = Math.max(currentWatched, completedEp.episodeNumber);
+            const reachedEnd = maxEpisodes !== null && nextWatched >= maxEpisodes;
+            upsertWatchlist(detail, {
+              status: reachedEnd ? 'Completed' : 'Currently Watching',
+              episodesWatched: maxEpisodes !== null ? Math.min(nextWatched, maxEpisodes) : nextWatched,
+            });
+          }}
         />
       )}
 
@@ -561,7 +687,15 @@ export const AnimeDetailView: React.FC<{
             {isPlatformAdmin && (
               <button
                 type="button"
-                onClick={() => setAdminModalOpen(true)}
+                onClick={() =>
+                  openAdminForAnime({
+                    anilistId: detail.id,
+                    title: detail.title.english || detail.title.romaji,
+                    coverImage: detail.coverImage?.medium || detail.coverImage?.large || undefined,
+                    seasonYear: detail.seasonYear,
+                    episodesCount: detail.episodes,
+                  })
+                }
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#FF6B00]/15 hover:bg-[#FF6B00]/25 border border-[#FF6B00]/45 text-xs font-bold text-[#FF9B4D] transition-colors"
               >
                 <Settings2 className="w-3.5 h-3.5" />
@@ -642,113 +776,180 @@ export const AnimeDetailView: React.FC<{
               </div>
             )}
 
-            {/* Season & Language Filters */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {watchSeasons.map((seasonNum) => (
-                  <button
-                    key={seasonNum}
-                    type="button"
-                    onClick={() => setSelectedSeasonTab(seasonNum)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-                      activeSeason === seasonNum
-                        ? 'bg-[#FF6B00] text-[#121216]'
-                        : 'bg-[#111118] text-slate-300 hover:text-white border border-white/10'
-                    }`}
-                  >
-                    Season {seasonNum}
-                  </button>
-                ))}
+            {/* Season, Language & Provider Selectors */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-white/10 bg-[#111118] p-3.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="detail-season-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[#FF8533]"
+                >
+                  Select Season
+                </label>
+                <select
+                  id="detail-season-select"
+                  aria-label="Select anime season"
+                  value={activeSeason}
+                  onChange={(e) => {
+                    setSelectedSeasonTab(Number(e.target.value));
+                    setSelectedProviderTab('ALL');
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-[#181B29] border border-[#FF6B00]/40 text-xs font-bold text-white focus:border-[#FF6B00]"
+                >
+                  {seasonSummaries.map((s) => (
+                    <option key={s.seasonNumber} value={s.seasonNumber}>
+                      Season {s.seasonNumber} · {s.uniqueEpisodeNumbers.size} verified{' '}
+                      {s.uniqueEpisodeNumbers.size === 1 ? 'episode' : 'episodes'}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              {watchLanguages.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLanguageTab('ALL')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                      selectedLanguageTab === 'ALL'
-                        ? 'bg-[#22D3EE]/20 border-[#22D3EE]/55 text-[#22D3EE]'
-                        : 'bg-[#111118] border-white/10 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    All Languages
-                  </button>
-                  {watchLanguages.map((lang) => (
-                    <button
-                      key={lang}
-                      type="button"
-                      onClick={() => setSelectedLanguageTab(lang)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                        selectedLanguageTab === lang
-                          ? 'bg-[#22D3EE]/20 border-[#22D3EE]/55 text-[#22D3EE]'
-                          : 'bg-[#111118] border-white/10 text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      {lang}
-                    </button>
+              <div className="space-y-1">
+                <label
+                  htmlFor="detail-language-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[#22D3EE]"
+                >
+                  Language / Edition
+                </label>
+                <select
+                  id="detail-language-select"
+                  aria-label="Select audio language edition"
+                  value={effectiveLanguage}
+                  onChange={(e) => {
+                    const val = e.target.value as WatchLanguageOption | 'ALL';
+                    setSelectedLanguageTab(val);
+                    if (val !== 'ALL') setPreferredLanguage(val);
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-[#181B29] border border-[#22D3EE]/35 text-xs font-bold text-white focus:border-[#22D3EE]"
+                >
+                  {seasonLanguages.length > 1 && (
+                    <option value="ALL">All Editions ({seasonEpisodes.length} uploads)</option>
+                  )}
+                  {seasonLanguages.map((lang) => {
+                    const langCount = seasonEpisodes.filter((ep) => ep.language === lang).length;
+                    return (
+                      <option key={lang} value={lang}>
+                        {lang} ({langCount} {langCount === 1 ? 'ep' : 'eps'})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="detail-provider-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-emerald-300"
+                >
+                  Official Provider
+                </label>
+                <select
+                  id="detail-provider-select"
+                  aria-label="Filter season by official provider"
+                  value={effectiveProvider}
+                  onChange={(e) => setSelectedProviderTab(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#181B29] border border-emerald-400/35 text-xs font-bold text-white focus:border-emerald-400"
+                >
+                  <option value="ALL">
+                    All Providers ({seasonProviders.map((p) => p.name).join(', ')})
+                  </option>
+                  {seasonProviders.map((prov) => (
+                    <option key={prov.id} value={prov.id}>
+                      {prov.name}
+                    </option>
                   ))}
-                </div>
-              )}
+                </select>
+              </div>
             </div>
 
             {/* Verified Episode Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {filteredDetailEpisodes.map((ep) => {
-                const isPlaying = activeWatchEpisode?.id === ep.id;
-                const isCompleted = completedWatchIds.has(ep.id);
-                return (
-                  <div
-                    key={ep.id}
-                    className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 transition-all ${
-                      isPlaying
-                        ? 'border-[#FF6B00]/70 bg-[#FF6B00]/12'
-                        : 'border-white/10 bg-[#111118] hover:border-[#FF6B00]/45'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center font-mono text-xs font-extrabold shrink-0 ${
-                          isPlaying
-                            ? 'bg-[#FF6B00] text-[#121216]'
-                            : isCompleted
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                              : 'bg-[#1B1B26] text-slate-200 border border-white/10'
-                        }`}
-                      >
-                        {isCompleted && !isPlaying ? (
-                          <CheckCircle2 className="w-4 h-4" />
-                        ) : (
-                          `E${ep.episodeNumber}`
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-white truncate">
-                          Episode {ep.episodeNumber}: {ep.episodeTitle}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          <span className="text-[#22D3EE] font-semibold">{ep.language}</span>
-                          {ep.subtitles ? ` · ${ep.subtitles}` : ''} · {ep.providerName} ·{' '}
-                          {ep.availabilityType === 'free' ? 'Free' : 'Paid'}
-                        </div>
-                      </div>
-                    </div>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span className="font-bold">
+                  Season {activeSeason}
+                  {effectiveLanguage !== 'ALL' ? ` · ${effectiveLanguage}` : ''} —{' '}
+                  {filteredDetailEpisodes.length}{' '}
+                  {filteredDetailEpisodes.length === 1 ? 'verified episode' : 'verified episodes'}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Official YouTube Embeds Only
+                </span>
+              </div>
 
-                    <button
-                      type="button"
-                      onClick={() => startWatchingEpisode(ep)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors shrink-0 ${
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filteredDetailEpisodes.map((ep) => {
+                  const isPlaying = activeWatchEpisode?.id === ep.id;
+                  const isCompleted = completedWatchIds.has(ep.id);
+                  const thumb = ep.thumbnailUrl || getYouTubeThumbnailUrl(ep.youtubeVideoId);
+                  const durationLabel = formatEpisodeDuration(ep.durationSeconds);
+                  const viewsLabel = formatCompactViews(ep.viewCount);
+                  return (
+                    <div
+                      key={ep.id}
+                      className={`rounded-xl border p-3 flex items-center justify-between gap-3 transition-all ${
                         isPlaying
-                          ? 'bg-white/15 text-white'
-                          : 'bg-[#FF6B00] hover:bg-[#FF8533] text-[#121216]'
+                          ? 'border-[#FF6B00]/70 bg-[#FF6B00]/12'
+                          : 'border-white/10 bg-[#111118] hover:border-[#FF6B00]/45'
                       }`}
                     >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      {isPlaying ? 'Playing' : 'Watch'}
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-28 h-16 rounded-lg overflow-hidden bg-black relative shrink-0 border border-white/12">
+                          <img
+                            src={thumb}
+                            alt={`Season ${ep.seasonNumber} Episode ${ep.episodeNumber}`}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                          <div className="absolute bottom-1 left-1.5 font-mono text-[10px] font-extrabold text-white">
+                            E{String(ep.episodeNumber).padStart(2, '0')}
+                          </div>
+                          {durationLabel && (
+                            <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 font-mono text-[9px] font-bold text-slate-100">
+                              {durationLabel}
+                            </div>
+                          )}
+                          {isCompleted && !isPlaying && (
+                            <div className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center">
+                              <CheckCircle2 className="w-3 h-3" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-sm font-bold text-white truncate">
+                            Episode {String(ep.episodeNumber).padStart(2, '0')}: {ep.episodeTitle}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            <span className="text-[#22D3EE] font-semibold">{ep.language}</span>
+                            {ep.subtitles ? ` · ${ep.subtitles}` : ''} ·{' '}
+                            <span className="text-emerald-300 font-semibold">{ep.providerName}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate tabular-nums">
+                            {ep.availabilityType === 'free' ? 'Free Official Stream' : 'Paid'}
+                            {viewsLabel ? ` · ${viewsLabel}` : ''}
+                            {ep.publishedAt
+                              ? ` · ${new Date(ep.publishedAt).toLocaleDateString()}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => startWatchingEpisode(ep)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors shrink-0 ${
+                          isPlaying
+                            ? 'bg-white/15 text-white'
+                            : 'bg-[#FF6B00] hover:bg-[#FF8533] text-[#121216]'
+                        }`}
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        {isPlaying ? 'Playing' : 'Watch'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}

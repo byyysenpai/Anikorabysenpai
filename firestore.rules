@@ -585,19 +585,27 @@ service cloud.firestore {
           'updatedBy', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'name', 'channelId', 'channelHandle', 'channelUrl',
-          'category', 'supportedRegions', 'verifiedOfficial', 'verifiedAt',
-          'notes', 'updatedBy', 'updatedAt'
+          'id', 'name', 'channelId', 'channelHandle', 'channelUrl', 'officialWebsite',
+          'category', 'supportedRegions', 'supportedLanguages', 'verifiedOfficial',
+          'verificationLevel', 'rightsVerified', 'healthStatus', 'enabled', 'lastCheckedAt',
+          'verifiedAt', 'notes', 'updatedBy', 'updatedAt'
         ]) &&
         data.id is string && data.id == providerId && data.id.size() >= 1 && data.id.size() <= 64 && isValidId(data.id) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
         isValidYouTubeChannelId(data.channelId) &&
         data.channelHandle is string && data.channelHandle.size() >= 2 && data.channelHandle.size() <= 64 &&
         data.channelUrl is string && data.channelUrl.size() >= 10 && data.channelUrl.size() <= 200 &&
-        data.category in ['muse-india', 'ani-one-india', 'other'] &&
+        (!('officialWebsite' in data) || (data.officialWebsite is string && data.officialWebsite.size() <= 200)) &&
+        data.category in ['muse-india', 'ani-one-india', 'muse-asia', 'ani-one-asia', 'other'] &&
         data.supportedRegions is list && data.supportedRegions.size() >= 1 && data.supportedRegions.size() <= 30 &&
         data.supportedRegions[0] is string &&
+        (!('supportedLanguages' in data) || (data.supportedLanguages is list && data.supportedLanguages.size() <= 10 && (data.supportedLanguages.size() == 0 || data.supportedLanguages[0] is string))) &&
         data.verifiedOfficial is bool &&
+        (!('verificationLevel' in data) || data.verificationLevel in ['discovered', 'channel_verified', 'rights_verified', 'approved']) &&
+        (!('rightsVerified' in data) || data.rightsVerified is bool) &&
+        (!('healthStatus' in data) || data.healthStatus in ['healthy', 'degraded', 'error', 'disabled']) &&
+        (!('enabled' in data) || data.enabled is bool) &&
+        (!('lastCheckedAt' in data) || (data.lastCheckedAt is string && data.lastCheckedAt.size() <= 40)) &&
         data.verifiedAt is string && data.verifiedAt.size() >= 10 && data.verifiedAt.size() <= 40 &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
         data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy) &&
@@ -612,13 +620,17 @@ service cloud.firestore {
           'embeddable', 'updatedBy', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'anilistId', 'animeTitle', 'providerId', 'providerName', 'channelId',
-          'youtubeVideoId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'language',
-          'subtitles', 'regions', 'availabilityType', 'verificationStatus', 'lastVerifiedAt',
-          'embeddable', 'updatedBy', 'updatedAt'
+          'id', 'anilistId', 'seriesRootId', 'animeTitle', 'providerId', 'providerName', 'channelId',
+          'youtubeVideoId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'description',
+          'thumbnailUrl', 'publishedAt', 'durationSeconds', 'viewCount', 'playlistId', 'playlistTitle',
+          'language', 'subtitles', 'regions', 'availabilityType',
+          'verificationStatus', 'lastVerifiedAt', 'embeddable', 'published', 'matchConfidence',
+          'matchReasoning', 'contentType', 'providerType', 'entryOrigin', 'adminLocked',
+          'updatedBy', 'updatedAt'
         ]) &&
         data.id is string && data.id == episodeId && isValidId(data.id) &&
         data.anilistId is int && data.anilistId >= 1 && data.anilistId <= 99999999 &&
+        (!('seriesRootId' in data) || (data.seriesRootId is int && data.seriesRootId >= 1 && data.seriesRootId <= 99999999)) &&
         data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 160 &&
         data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 64 && isValidId(data.providerId) &&
         data.providerName is string && data.providerName.size() >= 2 && data.providerName.size() <= 80 &&
@@ -627,16 +639,59 @@ service cloud.firestore {
         data.seasonNumber is int && data.seasonNumber >= 0 && data.seasonNumber <= 99 &&
         data.episodeNumber is int && data.episodeNumber >= 0 && data.episodeNumber <= 9999 &&
         data.episodeTitle is string && data.episodeTitle.size() >= 1 && data.episodeTitle.size() <= 160 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 600)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300)) &&
+        (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 40)) &&
+        (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400)) &&
+        (!('viewCount' in data) || (data.viewCount is int && data.viewCount >= 0 && data.viewCount <= 99999999999)) &&
+        (!('playlistId' in data) || (data.playlistId is string && data.playlistId.size() <= 64)) &&
+        (!('playlistTitle' in data) || (data.playlistTitle is string && data.playlistTitle.size() <= 160)) &&
         data.language in ['Hindi', 'English', 'Japanese', 'Tamil', 'Telugu', 'Other'] &&
         (!('subtitles' in data) || (data.subtitles is string && data.subtitles.size() <= 80)) &&
         data.regions is list && data.regions.size() >= 1 && data.regions.size() <= 30 &&
         data.regions[0] is string &&
         data.availabilityType in ['free', 'paid'] &&
-        data.verificationStatus in ['verified', 'unverified', 'unavailable', 'embed_disabled', 'region_restricted'] &&
+        data.verificationStatus in [
+          'verified', 'available', 'unverified', 'unavailable', 'temporarily_unavailable',
+          'removed', 'embed_disabled', 'region_restricted', 'pending_review'
+        ] &&
         data.lastVerifiedAt is string && data.lastVerifiedAt.size() >= 10 && data.lastVerifiedAt.size() <= 40 &&
         data.embeddable is bool &&
+        (!('published' in data) || data.published is bool) &&
+        (!('matchConfidence' in data) || data.matchConfidence in ['high', 'medium', 'low', 'manual']) &&
+        (!('matchReasoning' in data) || (data.matchReasoning is string && data.matchReasoning.size() <= 300)) &&
+        (!('contentType' in data) || data.contentType in ['full_episode', 'trailer', 'pv', 'clip', 'recap', 'opening_ending', 'shorts', 'livestream', 'other']) &&
+        (!('providerType' in data) || data.providerType in ['youtube', 'external_sdk']) &&
+        (!('entryOrigin' in data) || data.entryOrigin in ['automatic', 'manual', 'playlist_import']) &&
+        (!('adminLocked' in data) || data.adminLocked is bool) &&
         data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy) &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidWatchEpisodeDiscussion(data, discussionId) {
+      return data.keys().hasAll([
+          'id', 'anilistId', 'episodeId', 'seasonNumber', 'episodeNumber',
+          'authorId', 'authorUsername', 'authorHandle', 'authorAvatarId',
+          'text', 'containsSpoiler', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'anilistId', 'episodeId', 'seasonNumber', 'episodeNumber',
+          'authorId', 'authorUsername', 'authorHandle', 'authorAvatarId',
+          'authorPhotoURL', 'text', 'containsSpoiler', 'createdAt'
+        ]) &&
+        data.id is string && data.id == discussionId && isValidId(data.id) &&
+        data.anilistId is int && data.anilistId >= 1 && data.anilistId <= 99999999 &&
+        data.episodeId is string && isValidId(data.episodeId) &&
+        data.seasonNumber is int && data.seasonNumber >= 0 && data.seasonNumber <= 99 &&
+        data.episodeNumber is int && data.episodeNumber >= 0 && data.episodeNumber <= 9999 &&
+        data.authorId is string && isValidId(data.authorId) &&
+        data.authorUsername is string && data.authorUsername.size() >= 1 && data.authorUsername.size() <= 40 &&
+        data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 32 &&
+        data.authorAvatarId is string && data.authorAvatarId.size() >= 1 && data.authorAvatarId.size() <= 40 &&
+        (!('authorPhotoURL' in data) || (data.authorPhotoURL is string && data.authorPhotoURL.size() <= 500)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 800 &&
+        data.containsSpoiler is bool &&
+        data.createdAt is timestamp;
     }
 
     function isValidWatchHistory(data, uid, animeId) {
@@ -1661,8 +1716,10 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'channelId', 'channelHandle', 'channelUrl', 'category',
-          'supportedRegions', 'verifiedOfficial', 'verifiedAt', 'notes', 'updatedBy', 'updatedAt'
+          'name', 'channelId', 'channelHandle', 'channelUrl', 'officialWebsite',
+          'category', 'supportedRegions', 'supportedLanguages', 'verifiedOfficial',
+          'verificationLevel', 'rightsVerified', 'healthStatus', 'enabled',
+          'lastCheckedAt', 'verifiedAt', 'notes', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isPlatformAdmin() && isValidId(providerId);
     }
@@ -1680,10 +1737,13 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'anilistId', 'animeTitle', 'providerId', 'providerName', 'channelId',
-          'youtubeVideoId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'language',
-          'subtitles', 'regions', 'availabilityType', 'verificationStatus',
-          'lastVerifiedAt', 'embeddable', 'updatedBy', 'updatedAt'
+          'anilistId', 'seriesRootId', 'animeTitle', 'providerId', 'providerName', 'channelId',
+          'youtubeVideoId', 'seasonNumber', 'episodeNumber', 'episodeTitle', 'description',
+          'thumbnailUrl', 'publishedAt', 'durationSeconds', 'viewCount', 'playlistId', 'playlistTitle',
+          'language', 'subtitles', 'regions', 'availabilityType',
+          'verificationStatus', 'lastVerifiedAt', 'embeddable', 'published', 'matchConfidence',
+          'matchReasoning', 'contentType', 'providerType', 'entryOrigin', 'adminLocked',
+          'updatedBy', 'updatedAt'
         ]);
       allow delete: if isPlatformAdmin() && isValidId(episodeId);
     }
@@ -1705,6 +1765,20 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isPlatformAdmin() && isValidId(reportId);
+    }
+
+    match /watch_episode_discussions/{discussionId} {
+      allow get: if isValidId(discussionId);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(discussionId) &&
+        isValidWatchEpisodeDiscussion(incoming(), discussionId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() &&
+        isValidId(discussionId) &&
+        (existing().authorId == request.auth.uid || isPlatformAdmin());
     }
   }
 }

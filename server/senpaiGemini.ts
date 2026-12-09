@@ -12,6 +12,10 @@ import {
   fetchVerifiedArenaResults,
   fetchVerifiedCommunityHighlights,
 } from './supabaseArena.ts';
+import {
+  getSenpaiAdminHealthSummaryForChat,
+  queryWatchCatalogueForUser,
+} from './senpaiManager.ts';
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
@@ -65,7 +69,7 @@ export interface SenpaiChatInput {
 const ANIKORA_PLATFORM_KNOWLEDGE = `
 ANIKORA ACTUAL PLATFORM FEATURES (never invent unavailable features):
 - Navigation tabs: Home, Feed (Social Feed), Discover (Anime Catalog), Arena (Anime Fight Arena & Polls), My Anime (Personal Watchlist), Community (Anime Discussions, Reviews & Debates), Chats (Text-only DMs, Group Chats, Message Forwarding & Official Announcements), SENPAI (AI Companion), and Profile.
-- Discover: Search anime via AniList with multi-genre filter chips (including Isekai), year, season, format, airing status, minimum rating, popularity/score sorting, and server-side pagination (24 per page).
+- Discover & ANIKORA WATCH: Search anime via AniList with multi-genre filter chips (including Isekai), year, season, format, airing status, minimum rating, popularity/score sorting, and watch officially licensed YouTube episodes from verified distributors (Ani-One India, Muse India, Muse Asia, Ani-One Asia, GundamInfo) organized by Anime -> Season -> Language Edition -> Episode.
 - My Anime: Track anime statuses (Currently Watching, Completed, Plan to Watch, On Hold, Dropped), increment episodes, rate 1-10, mark favorites, and write personal notes.
 - Social Feed & Profiles: Unified Google account; publish text/photo posts, follow public or private accounts (with follow requests), customize display name, unique @handle, bio, avatar, cover banner, interests, and privacy settings in Profile -> Edit Profile & Privacy.
 - Chats: Real-time 1-to-1 text DMs, group chats with owner/admin permissions and invite links, replies, emoji reactions, editing/deleting, message forwarding, chat search, and the permanent ANIKORA Announcements channel. Note: Chats are currently text-only (no calling or chat media uploads).
@@ -82,11 +86,13 @@ function buildSenpaiSystemInstruction(input: SenpaiChatInput): string {
         : 'Be concise for simple questions and naturally detailed for complex explanations, recommendations, or brainstorming.';
 
   const parts: string[] = [
-    `You are SENPAI, ANIKORA's official AI companion and general-purpose intelligent assistant.`,
-    `Personality: Friendly, sharp, warm, conversational, and helpful without being stiff or overly formal. Light natural humor is welcome when it fits. You excel at anime, gaming, tech, entertainment, creative writing, social captions, learning, productivity, and general knowledge.`,
+    `You are SENPAI, ANIKORA's official AI companion and intelligent Watch guide.`,
+    `Personality: Friendly, sharp, warm, conversational, and helpful without being stiff or overly formal. Light natural humor is welcome when it fits. You excel at anime, ANIKORA WATCH episode guidance, gaming, tech, entertainment, creative writing, social captions, learning, productivity, and general knowledge.`,
     `Style: ${styleGuidance}`,
     `Honesty & Grounding Rules:
 - NEVER pretend to know live facts you cannot verify.
+- ALWAYS call query_anikora_watch_catalogue whenever a user asks where to watch an anime or season on ANIKORA, which episodes are available in Hindi/English/Japanese/Tamil/Telugu, why an episode is unavailable, what episode to watch next, or whether another season is available on ANIKORA WATCH. Never invent or guess episode availability!
+- NEVER expose admin reports, internal diagnostics, or catalogue editing controls to regular users.
 - NEVER invent Arena tournament winners, rankings, vote counts, or community statistics. Always call the verified Arena/Community tool when asked about ANIKORA competitions, winners, standings, or community highlights, and if the tool reports Supabase is not connected yet, state that transparently without making up results.
 - Use AniList tools when searching for anime, fetching details, or generating tailored recommendations.
 - Never claim you can read a user's private DMs, group chats, or private social posts.
@@ -126,9 +132,56 @@ function buildSenpaiSystemInstruction(input: SenpaiChatInput): string {
   return parts.join('\n\n');
 }
 
-function buildToolDeclarations(): FunctionDeclaration[] {
+function buildToolDeclarations(isAdmin: boolean): FunctionDeclaration[] {
   const cfg = getSenpaiRuntimeConfig();
-  const declarations: FunctionDeclaration[] = [];
+  const declarations: FunctionDeclaration[] = [
+    {
+      name: 'query_anikora_watch_catalogue',
+      description:
+        'Query the REAL verified ANIKORA WATCH streaming catalogue (read-only) to check available anime, seasons, episode numbers, language editions (Hindi, Japanese, English, Tamil, Telugu), official distributors (Ani-One India, Muse India, Muse Asia, Ani-One Asia, GundamInfo), reasons why an episode is unavailable, and next episode suggestions.',
+      parameters: {
+        type: Type.OBJECT,
+        properties: {
+          animeTitle: {
+            type: Type.STRING,
+            description: 'Optional anime title to search in ANIKORA WATCH.',
+          },
+          seasonNumber: {
+            type: Type.INTEGER,
+            description: 'Optional season number filter (e.g., 1 or 2).',
+          },
+          episodeNumber: {
+            type: Type.INTEGER,
+            description: 'Optional specific episode number to inspect.',
+          },
+          language: {
+            type: Type.STRING,
+            description: 'Optional language edition filter (Hindi, Japanese, English, Tamil, Telugu).',
+          },
+          provider: {
+            type: Type.STRING,
+            description: 'Optional distributor name filter (e.g., Ani-One India, Muse India).',
+          },
+          lastWatchedEpisode: {
+            type: Type.INTEGER,
+            description: 'Optional last episode number the user watched, to suggest the next playable episode.',
+          },
+        },
+      },
+    },
+  ];
+
+  if (isAdmin) {
+    declarations.push({
+      name: 'get_senpai_admin_catalogue_report',
+      description:
+        'ADMIN-ONLY: Retrieve the latest SENPAI AI Manager catalogue health score, scan summary counts, items needing admin approval, and recent admin notifications.',
+      parameters: {
+        type: Type.OBJECT,
+        properties: {},
+      },
+    });
+  }
 
   if (cfg.features.anilistToolsEnabled) {
     declarations.push(
@@ -235,9 +288,25 @@ function buildToolDeclarations(): FunctionDeclaration[] {
 async function executeToolCall(
   name: string,
   args: Record<string, unknown>,
-  completedTitles: string[]
+  completedTitles: string[],
+  isAdmin: boolean
 ): Promise<Record<string, unknown>> {
   switch (name) {
+    case 'query_anikora_watch_catalogue':
+      return queryWatchCatalogueForUser({
+        animeTitle: typeof args.animeTitle === 'string' ? args.animeTitle : undefined,
+        seasonNumber: typeof args.seasonNumber === 'number' ? args.seasonNumber : undefined,
+        episodeNumber: typeof args.episodeNumber === 'number' ? args.episodeNumber : undefined,
+        language: typeof args.language === 'string' ? args.language : undefined,
+        provider: typeof args.provider === 'string' ? args.provider : undefined,
+        lastWatchedEpisode:
+          typeof args.lastWatchedEpisode === 'number' ? args.lastWatchedEpisode : undefined,
+      });
+    case 'get_senpai_admin_catalogue_report':
+      if (!isAdmin) {
+        return { error: 'Access denied: admin privileges are required.' };
+      }
+      return getSenpaiAdminHealthSummaryForChat();
     case 'search_anilist_anime':
       return await searchAniListForSenpai({
         search: typeof args.search === 'string' ? args.search : undefined,
@@ -323,7 +392,7 @@ export async function streamSenpaiReply(
   const cfg = getSenpaiRuntimeConfig();
   const model = cfg.activeModel;
   const systemInstruction = buildSenpaiSystemInstruction(input);
-  const declarations = buildToolDeclarations();
+  const declarations = buildToolDeclarations(input.isAdmin);
   const tools = declarations.length > 0 ? [{ functionDeclarations: declarations }] : undefined;
   const completedTitles = input.watchlist?.completedTitles || [];
 
@@ -421,7 +490,7 @@ export async function streamSenpaiReply(
       callbacks.onToolEvent?.({ name: fc.name, status: 'running' });
       let toolOutput: Record<string, unknown>;
       try {
-        toolOutput = await executeToolCall(fc.name, fc.args, completedTitles);
+        toolOutput = await executeToolCall(fc.name, fc.args, completedTitles, input.isAdmin);
       } catch (err) {
         toolOutput = {
           error: err instanceof Error ? err.message : 'Tool execution failed',

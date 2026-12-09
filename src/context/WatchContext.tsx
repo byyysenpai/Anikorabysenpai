@@ -2,9 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { useAuth } from './AuthContext';
 import {
   buildAnimeWatchSummary,
+  episodeMatchesWatchFilters,
   getBundledCatalogueSnapshot,
   getMatchingWatchAnimeIds,
   loadWatchCatalogue,
+  resolveFranchiseEpisodes,
 } from '../services/watchCatalogueService';
 import {
   fetchWatchHistory,
@@ -13,26 +15,77 @@ import {
 } from '../services/watchHistoryService';
 import type {
   AnimeWatchSummary,
+  ProviderSyncCursor,
   WatchEpisodeRecord,
   WatchFilterState,
   WatchHistoryEntry,
+  WatchLanguageOption,
   WatchProvider as WatchProviderRecord,
 } from '../types/watch';
-import { isEpisodePlayableRecord } from '../types/watch';
+import { isEpisodePlayableRecord, isProviderApproved } from '../types/watch';
+
+const PREF_LANG_STORAGE_KEY = 'anikora_watch_pref_lang';
+
+function readStoredPreferredLanguage(): WatchLanguageOption | null {
+  try {
+    const raw = window.localStorage.getItem(PREF_LANG_STORAGE_KEY);
+    if (
+      raw === 'Hindi' ||
+      raw === 'English' ||
+      raw === 'Japanese' ||
+      raw === 'Tamil' ||
+      raw === 'Telugu' ||
+      raw === 'Other'
+    ) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+export interface SeriesCatalogueMetric {
+  canonicalAnilistId: number;
+  episodeCount: number;
+  seasons: number[];
+  totalViews: number;
+  latestPublishedMs: number;
+  trendingScore: number;
+  providers: string[];
+  languages: WatchLanguageOption[];
+}
 
 interface WatchContextValue {
   providers: WatchProviderRecord[];
+  approvedProviders: WatchProviderRecord[];
   episodes: WatchEpisodeRecord[];
+  recentlyAddedEpisodes: WatchEpisodeRecord[];
+  syncCursors: ProviderSyncCursor[];
+  youtubeDataApiConfigured: boolean;
   catalogueLoading: boolean;
+  lastSyncAt: string | null;
+  nextScheduledSyncAt: string | null;
   refreshCatalogue: () => Promise<void>;
 
-  // Lookups & summaries
+  // User streaming preferences
+  preferredLanguage: WatchLanguageOption | null;
+  setPreferredLanguage: (lang: WatchLanguageOption | null) => void;
+
+  // Lookups & summaries (franchise-aware across Season 1 / Season 2+)
   getAnimeSummary: (anilistId: number, region?: WatchFilterState['region']) => AnimeWatchSummary;
-  getEpisodesForAnime: (anilistId: number, includeUnavailable?: boolean) => WatchEpisodeRecord[];
+  getEpisodesForAnime: (
+    anilistId: number,
+    includeUnavailable?: boolean,
+    relatedAnilistIds?: number[]
+  ) => WatchEpisodeRecord[];
   getMatchingAnimeIds: (
     filters: Pick<WatchFilterState, 'provider' | 'language' | 'region' | 'accessType'>
   ) => number[];
   getAllPlayableAnimeIds: (region: WatchFilterState['region']) => number[];
+  getSeriesMetrics: (
+    filters: Pick<WatchFilterState, 'provider' | 'language' | 'region' | 'accessType'>
+  ) => Map<number, SeriesCatalogueMetric>;
 
   // Watch history & Continue Watching (Firestore for signed-in users, local for guests)
   watchHistory: WatchHistoryEntry[];
@@ -55,9 +108,31 @@ interface WatchContextValue {
   }) => Promise<void>;
   removeHistoryItem: (anilistId: number) => Promise<void>;
 
-  // Admin modal toggle
+  // Admin modal toggle + optional anime/season/tab target for Manage Episodes & SENPAI Manager
   adminModalOpen: boolean;
   setAdminModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  adminTargetAnime: {
+    anilistId: number;
+    title: string;
+    coverImage?: string;
+    seasonYear?: number | null;
+    episodesCount?: number | null;
+  } | null;
+  adminTargetSeason: number | null;
+  adminRequestedTab: 'senpai_manager' | 'manage' | 'reports' | 'overview' | null;
+  openAdminForAnime: (
+    anime?: {
+      anilistId: number;
+      title: string;
+      coverImage?: string;
+      seasonYear?: number | null;
+      episodesCount?: number | null;
+    } | null,
+    options?: {
+      seasonNumber?: number | null;
+      tab?: 'senpai_manager' | 'manage' | 'reports' | 'overview';
+    }
+  ) => void;
 }
 
 const WatchContext = createContext<WatchContextValue | null>(null);
@@ -68,11 +143,65 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [providers, setProviders] = useState<WatchProviderRecord[]>(bundled.providers);
   const [episodes, setEpisodes] = useState<WatchEpisodeRecord[]>(bundled.episodes);
+  const [syncCursors, setSyncCursors] = useState<ProviderSyncCursor[]>([]);
+  const [youtubeDataApiConfigured, setYoutubeDataApiConfigured] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [nextScheduledSyncAt, setNextScheduledSyncAt] = useState<string | null>(null);
   const [catalogueLoading, setCatalogueLoading] = useState(false);
+
+  const [preferredLanguage, setPreferredLanguageState] = useState<WatchLanguageOption | null>(() =>
+    readStoredPreferredLanguage()
+  );
 
   const [watchHistory, setWatchHistory] = useState<WatchHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminTargetAnime, setAdminTargetAnime] = useState<{
+    anilistId: number;
+    title: string;
+    coverImage?: string;
+    seasonYear?: number | null;
+    episodesCount?: number | null;
+  } | null>(null);
+  const [adminTargetSeason, setAdminTargetSeason] = useState<number | null>(null);
+  const [adminRequestedTab, setAdminRequestedTab] = useState<
+    'senpai_manager' | 'manage' | 'reports' | 'overview' | null
+  >(null);
+
+  const openAdminForAnime = useCallback(
+    (
+      anime?: {
+        anilistId: number;
+        title: string;
+        coverImage?: string;
+        seasonYear?: number | null;
+        episodesCount?: number | null;
+      } | null,
+      options?: {
+        seasonNumber?: number | null;
+        tab?: 'senpai_manager' | 'manage' | 'reports' | 'overview';
+      }
+    ) => {
+      setAdminTargetAnime(anime ?? null);
+      setAdminTargetSeason(options?.seasonNumber ?? null);
+      setAdminRequestedTab(options?.tab ?? (anime ? 'manage' : null));
+      setAdminModalOpen(true);
+    },
+    []
+  );
+
+  const setPreferredLanguage = useCallback((lang: WatchLanguageOption | null) => {
+    setPreferredLanguageState(lang);
+    try {
+      if (lang) {
+        window.localStorage.setItem(PREF_LANG_STORAGE_KEY, lang);
+      } else {
+        window.localStorage.removeItem(PREF_LANG_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+  }, []);
 
   const refreshCatalogue = useCallback(async (force = true) => {
     setCatalogueLoading(true);
@@ -80,12 +209,16 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const data = await loadWatchCatalogue(force);
       setProviders(data.providers);
       setEpisodes(data.episodes);
+      setSyncCursors(data.syncCursors);
+      setYoutubeDataApiConfigured(data.youtubeDataApiConfigured);
+      setLastSyncAt(data.lastSyncAt);
+      setNextScheduledSyncAt(data.nextScheduledSyncAt);
     } finally {
       setCatalogueLoading(false);
     }
   }, []);
 
-  // Load merged Firestore + bundled catalogue once on startup (cached 5m, no live listener)
+  // Load merged 3-layer catalogue once on startup (cached 3m, zero persistent listeners)
   useEffect(() => {
     void refreshCatalogue(false);
   }, [refreshCatalogue]);
@@ -107,6 +240,28 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [authReady, user?.uid]);
 
+  const approvedProviders = useMemo(
+    () => providers.filter(isProviderApproved),
+    [providers]
+  );
+
+  const approvedProviderIds = useMemo(
+    () => new Set(approvedProviders.map((p) => p.id)),
+    [approvedProviders]
+  );
+
+  const recentlyAddedEpisodes = useMemo(() => {
+    return episodes
+      .filter((ep) => isEpisodePlayableRecord(ep) && approvedProviderIds.has(ep.providerId))
+      .sort((a, b) => {
+        const aTime = Date.parse(a.publishedAt || a.lastVerifiedAt || '') || 0;
+        const bTime = Date.parse(b.publishedAt || b.lastVerifiedAt || '') || 0;
+        if (bTime !== aTime) return bTime - aTime;
+        return b.episodeNumber - a.episodeNumber;
+      })
+      .slice(0, 36);
+  }, [episodes, approvedProviderIds]);
+
   const getAnimeSummary = useCallback(
     (anilistId: number, region: WatchFilterState['region'] = 'IN') =>
       buildAnimeWatchSummary(anilistId, episodes, providers, region),
@@ -114,19 +269,22 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const getEpisodesForAnime = useCallback(
-    (anilistId: number, includeUnavailable = false) => {
-      return episodes
+    (anilistId: number, includeUnavailable = false, relatedAnilistIds: number[] = []) => {
+      const franchiseEps = resolveFranchiseEpisodes(anilistId, episodes, relatedAnilistIds);
+      return franchiseEps
         .filter((ep) => {
-          if (ep.anilistId !== anilistId) return false;
-          return includeUnavailable ? true : isEpisodePlayableRecord(ep);
+          if (includeUnavailable) return true;
+          return isEpisodePlayableRecord(ep) && approvedProviderIds.has(ep.providerId);
         })
         .sort((a, b) => {
           if (a.seasonNumber !== b.seasonNumber) return a.seasonNumber - b.seasonNumber;
           if (a.episodeNumber !== b.episodeNumber) return a.episodeNumber - b.episodeNumber;
-          return a.language.localeCompare(b.language);
+          if (a.episodeTitle !== b.episodeTitle) return a.episodeTitle.localeCompare(b.episodeTitle);
+          if (a.language !== b.language) return a.language.localeCompare(b.language);
+          return a.providerName.localeCompare(b.providerName);
         });
     },
-    [episodes]
+    [episodes, approvedProviderIds]
   );
 
   const getMatchingAnimeIds = useCallback(
@@ -143,6 +301,72 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         region,
         accessType: 'all',
       }),
+    [episodes, providers]
+  );
+
+  const getSeriesMetrics = useCallback(
+    (filters: Pick<WatchFilterState, 'provider' | 'language' | 'region' | 'accessType'>) => {
+      const providersById = new Map(providers.map((p) => [p.id, p]));
+      const acc = new Map<
+        number,
+        {
+          episodeCount: number;
+          seasons: Set<number>;
+          totalViews: number;
+          latestPublishedMs: number;
+          recentBonus: number;
+          providers: Set<string>;
+          languages: Set<WatchLanguageOption>;
+        }
+      >();
+      const now = Date.now();
+
+      for (const ep of episodes) {
+        if (!episodeMatchesWatchFilters(ep, providersById, filters)) continue;
+        const key = ep.seriesRootId ?? ep.anilistId;
+        let bucket = acc.get(key);
+        if (!bucket) {
+          bucket = {
+            episodeCount: 0,
+            seasons: new Set(),
+            totalViews: 0,
+            latestPublishedMs: 0,
+            recentBonus: 0,
+            providers: new Set(),
+            languages: new Set(),
+          };
+          acc.set(key, bucket);
+        }
+        bucket.episodeCount++;
+        bucket.seasons.add(ep.seasonNumber);
+        const views = typeof ep.viewCount === 'number' && ep.viewCount > 0 ? ep.viewCount : 0;
+        bucket.totalViews += views;
+        const pubMs = Date.parse(ep.publishedAt || ep.lastVerifiedAt || '') || 0;
+        if (pubMs > bucket.latestPublishedMs) bucket.latestPublishedMs = pubMs;
+        // Weight uploads from the last 14 days strongly for Trending score
+        const ageDays = pubMs > 0 ? Math.max(0, (now - pubMs) / 86_400_000) : 60;
+        if (ageDays <= 14) {
+          bucket.recentBonus += (15 - ageDays) * 2500 + views * 0.25;
+        }
+        bucket.providers.add(ep.providerName);
+        bucket.languages.add(ep.language);
+      }
+
+      const result = new Map<number, SeriesCatalogueMetric>();
+      for (const [id, b] of acc.entries()) {
+        result.set(id, {
+          canonicalAnilistId: id,
+          episodeCount: b.episodeCount,
+          seasons: Array.from(b.seasons).sort((x, y) => x - y),
+          totalViews: b.totalViews,
+          latestPublishedMs: b.latestPublishedMs,
+          trendingScore: b.recentBonus + Math.log10(Math.max(10, b.totalViews)) * 4000 + b.episodeCount * 600,
+          providers: Array.from(b.providers),
+          languages: Array.from(b.languages),
+        });
+      }
+      return result;
+    },
     [episodes, providers]
   );
 
@@ -224,13 +448,22 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <WatchContext.Provider
       value={{
         providers,
+        approvedProviders,
         episodes,
+        recentlyAddedEpisodes,
+        syncCursors,
+        youtubeDataApiConfigured,
         catalogueLoading,
+        lastSyncAt,
+        nextScheduledSyncAt,
         refreshCatalogue: () => refreshCatalogue(true),
+        preferredLanguage,
+        setPreferredLanguage,
         getAnimeSummary,
         getEpisodesForAnime,
         getMatchingAnimeIds,
         getAllPlayableAnimeIds,
+        getSeriesMetrics,
         watchHistory,
         historyLoading,
         getHistoryForAnime,
@@ -239,6 +472,10 @@ export const WatchProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         removeHistoryItem,
         adminModalOpen,
         setAdminModalOpen,
+        adminTargetAnime,
+        adminTargetSeason,
+        adminRequestedTab,
+        openAdminForAnime,
       }}
     >
       {children}
