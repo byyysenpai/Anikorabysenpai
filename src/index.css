@@ -1,0 +1,352 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* ANIVERSE Brand & Supporting Palette */
+  --color-brand-orange: #ff6b00;
+  --color-brand-orange-light: #ff8a33;
+  --color-brand-orange-dark: #e05600;
+  --color-brand-violet: #8b5cf6;
+  --color-brand-cyan: #22d3ee;
+  --color-brand-pink: #ec4899;
+  --color-brand-yellow: #facc15;
+
+  /* Sophisticated Dark Charcoal Surfaces */
+  --color-canvas: #121216;
+  --color-surface: #1a1a22;
+  --color-surface-elevated: #23232e;
+  --color-surface-hover: #2b2b38;
+  --color-border-subtle: rgba(255, 255, 255, 0.09);
+  --color-border-strong: rgba(255, 255, 255, 0.17);
+}
+
+:root {
+  /* Core Palette Tokens */
+  --ani-orange: #ff6b00;
+  --ani-orange-bright: #ff8a33;
+  --ani-orange-deep: #d95400;
+  --ani-violet: #8b5cf6;
+  --ani-cyan: #22d3ee;
+  --ani-pink: #ec4899;
+  --ani-yellow: #facc15;
+
+  /* Charcoal Surface Hierarchy */
+  --ani-bg-canvas: #121216;
+  --ani-bg-surface: #1a1a22;
+  --ani-bg-elevated: #23232e;
+  --ani-bg-input: #14141a;
+  --ani-bg-glass: rgba(18, 18, 22, 0.86);
+
+  /* Text Hierarchy */
+  --ani-text-primary: #f7f7fa;
+  --ani-text-secondary: #b8b8c7;
+  --ani-text-muted: #848499;
+
+  /* Borders */
+  --ani-border-subtle: rgba(255, 255, 255, 0.09);
+  --ani-border-strong: rgba(255, 255, 255, 0.17);
+  --ani-border-orange: rgba(255, 107, 0, 0.45);
+
+  /* Gradients */
+  --ani-gradient-brand: linear-gradient(
+    110deg,
+    #ff6b00 0%,
+    #ff9436 30%,
+    #facc15 52%,
+    #ec4899 76%,
+    #8b5cf6 100%
+  );
+  --ani-gradient-primary: linear-gradient(135deg, #ff6b00 0%, #ff8b2b 100%);
+  --ani-gradient-accent: linear-gradient(
+    90deg,
+    #ff6b00 0%,
+    #facc15 24%,
+    #ec4899 54%,
+    #8b5cf6 78%,
+    #22d3ee 100%
+  );
+  --ani-gradient-surface: linear-gradient(160deg, #1d1d26 0%, #15151c 100%);
+
+  /* Shadows & Subtle Glows */
+  --ani-shadow-card: 0 14px 34px -16px rgba(0, 0, 0, 0.72);
+  --ani-shadow-popover: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
+  --ani-glow-orange: 0 0 24px -4px rgba(255, 107, 0, 0.48);
+  --ani-glow-orange-soft: 0 8px 26px -8px rgba(255, 107, 0, 0.36);
+  --ani-glow-violet: 0 0 24px -4px rgba(139, 92, 246, 0.36);
+  --ani-glow-cyan: 0 0 24px -4px rgba(34, 211, 238, 0.32);
+
+  /* Radii & Motion */
+  --ani-radius-sm: 0.625rem;
+  --ani-radius-md: 0.875rem;
+  --ani-radius-lg: 1.125rem;
+  --ani-radius-xl: 1.5rem;
+  --ani-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ani-duration-fast: 160ms;
+  --ani-duration-base: 240ms;
+}
+
+@layer base {
+  html {
+    background-color: var(--ani-bg-canvas);
+    color: var(--ani-text-primary);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--ani-bg-canvas);
+    background-image:
+      radial-gradient(ellipse 68% 42% at 10% 0%, rgba(255, 107, 0, 0.13), transparent 58%),
+      radial-gradient(ellipse 52% 38% at 90% 4%, rgba(139, 92, 246, 0.12), transparent 58%),
+      radial-gradient(ellipse 46% 32% at 50% 100%, rgba(236, 72, 153, 0.07), transparent 62%),
+      radial-gradient(ellipse 36% 28% at 82% 85%, rgba(34, 211, 238, 0.06), transparent 60%);
+    background-attachment: fixed;
+    letter-spacing: 0.008em;
+    -webkit-tap-highlight-color: rgba(255, 107, 0, 0.18);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    outline: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--ani-orange);
+    outline-offset: 2px;
+  }
+}
+
+/* --- Subtle, Premium Motion Keyframes --- */
+
+@keyframes ani-gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes ani-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes ani-page-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ani-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ani-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* --- Reusable ANIVERSE Design System Component Classes --- */
+
+@layer components {
+  .ani-brand-wordmark {
+    background-image: var(--ani-gradient-brand);
+    background-size: 220% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: ani-gradient-flow 9s ease-in-out infinite;
+    filter: drop-shadow(0 0 14px rgba(255, 107, 0, 0.28));
+  }
+
+  .ani-accent-bar {
+    background-image: var(--ani-gradient-accent);
+    background-size: 220% 100%;
+    animation: ani-gradient-flow 12s linear infinite;
+  }
+
+  .ani-surface {
+    background: var(--ani-gradient-surface);
+    border: 1px solid var(--ani-border-subtle);
+    box-shadow: var(--ani-shadow-card);
+  }
+
+  .ani-surface-elevated {
+    background-color: var(--ani-bg-elevated);
+    border: 1px solid var(--ani-border-strong);
+    box-shadow: var(--ani-shadow-popover);
+  }
+
+  .ani-btn-primary {
+    background-image: var(--ani-gradient-primary);
+    color: #121216;
+    font-weight: 700;
+    border: 1px solid rgba(255, 179, 107, 0.35);
+    box-shadow: var(--ani-glow-orange-soft);
+    transition:
+      transform var(--ani-duration-fast) var(--ani-ease),
+      filter var(--ani-duration-fast) var(--ani-ease),
+      box-shadow var(--ani-duration-base) var(--ani-ease);
+  }
+
+  .ani-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow: var(--ani-glow-orange);
+    transform: translateY(-1px);
+  }
+
+  .ani-btn-primary:active:not(:disabled) {
+    transform: translateY(0) scale(0.98);
+  }
+
+  .ani-btn-secondary {
+    background-color: var(--ani-bg-surface);
+    color: var(--ani-text-primary);
+    border: 1px solid var(--ani-border-strong);
+    transition:
+      background-color var(--ani-duration-fast) var(--ani-ease),
+      border-color var(--ani-duration-fast) var(--ani-ease),
+      transform var(--ani-duration-fast) var(--ani-ease),
+      box-shadow var(--ani-duration-base) var(--ani-ease);
+  }
+
+  .ani-btn-secondary:hover:not(:disabled) {
+    background-color: var(--ani-bg-elevated);
+    border-color: var(--ani-border-orange);
+    box-shadow: 0 0 18px -6px rgba(255, 107, 0, 0.25);
+  }
+
+  .ani-btn-secondary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .ani-input {
+    background-color: var(--ani-bg-input);
+    color: var(--ani-text-primary);
+    border: 1px solid var(--ani-border-strong);
+    transition:
+      border-color var(--ani-duration-fast) var(--ani-ease),
+      box-shadow var(--ani-duration-fast) var(--ani-ease);
+  }
+
+  .ani-input:focus {
+    border-color: var(--ani-orange);
+    box-shadow: 0 0 0 3px rgba(255, 107, 0, 0.16);
+  }
+
+  .ani-card-interactive {
+    transition:
+      transform var(--ani-duration-base) var(--ani-ease),
+      border-color var(--ani-duration-base) var(--ani-ease),
+      box-shadow var(--ani-duration-base) var(--ani-ease);
+  }
+
+  .ani-card-interactive:hover {
+    transform: translateY(-5px);
+  }
+
+  .ani-shimmer {
+    background: linear-gradient(
+      100deg,
+      #1a1a22 25%,
+      #262634 45%,
+      rgba(255, 107, 0, 0.08) 52%,
+      #1a1a22 75%
+    );
+    background-size: 220% 100%;
+    animation: ani-shimmer 1.8s ease-in-out infinite;
+  }
+
+  .ani-page-enter {
+    animation: ani-page-fade-in 220ms var(--ani-ease) both;
+  }
+
+  .ani-toast-enter {
+    animation: ani-toast-in 200ms var(--ani-ease) both;
+  }
+
+  .ani-modal-enter {
+    animation: ani-modal-in 190ms var(--ani-ease) both;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Charcoal scrollbar with signature ANIVERSE orange accent */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #121216;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f2f3d;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ff6b00;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

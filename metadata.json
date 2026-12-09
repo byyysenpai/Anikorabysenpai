@@ -1,0 +1,6 @@
+{
+  "name": "ANIVERSE",
+  "description": "Anime discovery, personal watchlist tracking, character battle arena, and community debates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

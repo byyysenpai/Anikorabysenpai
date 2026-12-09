@@ -1,0 +1,642 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private authenticated user account document storing PII (email, private location) and private settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^@[a-z0-9_]+$" },
+        "avatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "location": { "type": "string", "maxLength": 80 },
+        "showLocation": { "type": "boolean" },
+        "isPrivate": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "interests": { "type": "array", "description": "Bounded list of user interest IDs (max 20)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "username", "handle", "avatarId", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "PII-free public social profile document powering member discovery, profiles, follows, and chats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "usernameLower": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^@[a-z0-9_]+$" },
+        "handleLower": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "avatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "avatarStoragePath": { "type": "string", "maxLength": 240 },
+        "avatarUpdatedAt": { "type": "string", "format": "date-time" },
+        "bannerURL": { "type": "string", "maxLength": 500 },
+        "bannerStoragePath": { "type": "string", "maxLength": 240 },
+        "bannerUpdatedAt": { "type": "string", "format": "date-time" },
+        "bio": { "type": "string", "maxLength": 240 },
+        "location": { "type": "string", "maxLength": 80 },
+        "showLocation": { "type": "boolean" },
+        "interests": { "type": "array", "description": "Bounded list of interest category IDs (max 20)." },
+        "favoriteAnime": { "type": "array", "description": "Bounded list of up to 10 favourite anime summaries." },
+        "isPrivate": { "type": "boolean" },
+        "isDiscoverable": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "postsCount": { "type": "integer" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "username", "usernameLower", "handle", "handleLower",
+        "avatarId", "bio", "isDiscoverable", "updatedAt"
+      ]
+    },
+    "ProfileMediaAsset": {
+      "title": "ProfileMediaAsset",
+      "description": "Compact cropped avatar or cover banner asset stored when Firebase Storage fallback is used.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "enum": ["avatar", "banner"] },
+        "dataUrl": { "type": "string", "minLength": 10, "maxLength": 220000 },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "sizeBytes": { "type": "integer" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "dataUrl", "mimeType", "sizeBytes", "uploadedBy", "updatedAt"]
+    },
+    "HandleClaim": {
+      "title": "HandleClaim",
+      "description": "Unique lowercase handle reservation mapping handleKey to owning Firebase UID.",
+      "type": "object",
+      "properties": {
+        "handleKey": { "type": "string", "minLength": 1, "maxLength": 31, "pattern": "^[a-z0-9_]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["handleKey", "uid", "updatedAt"]
+    },
+    "FollowEdge": {
+      "title": "FollowEdge",
+      "description": "Directed follow relationship edge stored under followers and following subcollections.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "FollowRequest": {
+      "title": "FollowRequest",
+      "description": "Pending incoming follow request for a private ANIKORA profile.",
+      "type": "object",
+      "properties": {
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "requesterHandle": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "requesterAvatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "requesterPhotoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requesterUid", "targetUid", "requesterUsername", "requesterHandle",
+        "requesterAvatarId", "createdAt"
+      ]
+    },
+    "OutgoingFollowRequest": {
+      "title": "OutgoingFollowRequest",
+      "description": "Private index of pending follow requests sent by the current user.",
+      "type": "object",
+      "properties": {
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetHandle": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterUid", "targetUid", "targetUsername", "targetHandle", "createdAt"]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "Extensible social post supporting text, image, multi-image, video, hashtags, mentions, and engagement counters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorPhotoURL": { "type": "string", "maxLength": 500 },
+        "authorIsPrivate": { "type": "boolean" },
+        "kind": { "type": "string", "enum": ["text", "image", "multi-image", "video"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "media": { "type": "array", "description": "Bounded list of up to 4 media attachment objects." },
+        "hashtags": { "type": "array", "description": "Bounded list of up to 15 hashtags." },
+        "mentions": { "type": "array", "description": "Bounded list of up to 15 mentioned handles." },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "repostsCount": { "type": "integer" },
+        "bookmarksCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "authorId", "authorUsername", "authorHandle", "authorAvatarId",
+        "authorIsPrivate", "kind", "text", "likesCount", "commentsCount",
+        "repostsCount", "bookmarksCount", "createdAt", "updatedAt"
+      ]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Per-user like record on a social post.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment posted on a social feed post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorPhotoURL": { "type": "string", "maxLength": 500 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "postId", "authorId", "authorUsername", "authorHandle",
+        "authorAvatarId", "text", "createdAt"
+      ]
+    },
+    "PostMediaAsset": {
+      "title": "PostMediaAsset",
+      "description": "Compact image fallback asset stored on a social post when Firebase Storage fallback is used.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dataUrl": { "type": "string", "minLength": 10, "maxLength": 220000 },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "sizeBytes": { "type": "integer" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "dataUrl", "mimeType", "sizeBytes", "uploadedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Platform admin registry entry granting official ANIKORA Announcements broadcast permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "ChatReadState": {
+      "title": "ChatReadState",
+      "description": "Per-user private read cursor, mute, pin, archive, mark-unread, and clear-history state for a conversation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastReadAt": { "type": "string", "format": "date-time" },
+        "muted": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "markedUnread": { "type": "boolean" },
+        "deletedBeforeAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "lastReadAt", "muted", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Per-user private blocked user entry for DM protection.",
+      "type": "object",
+      "properties": {
+        "blockedUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedUsername": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "blockedHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockedUid", "blockedUsername", "blockedHandle", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Master conversation document for 1-to-1 DMs, Group chats (with custom icons, role permissions, invites), and permanent Announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["dm", "group", "announcement"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "avatarColor": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "iconUrl": { "type": "string", "maxLength": 500 },
+        "iconStoragePath": { "type": "string", "maxLength": 240 },
+        "iconUpdatedAt": { "type": "string", "format": "date-time" },
+        "isPermanent": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array", "description": "Bounded list of member UIDs (max 50)." },
+        "adminIds": { "type": "array", "description": "Bounded list of group admin UIDs (max 20)." },
+        "permissions": {
+          "type": "object",
+          "description": "Owner-defined role permissions for group admins and members."
+        },
+        "inviteCode": { "type": "string", "maxLength": 64 },
+        "inviteEnabled": { "type": "boolean" },
+        "dmKey": { "type": "string", "maxLength": 160 },
+        "lastMessageText": { "type": "string", "maxLength": 240 },
+        "lastSenderId": { "type": "string", "maxLength": 128 },
+        "lastSenderName": { "type": "string", "maxLength": 60 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "type", "title", "description", "avatarColor", "isPermanent",
+        "ownerId", "memberIds", "adminIds", "dmKey",
+        "lastMessageText", "lastSenderId", "lastSenderName", "lastMessageAt",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ConversationAsset": {
+      "title": "ConversationAsset",
+      "description": "Compact image asset document stored inside a conversation when Firebase Storage fallback is used.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["group-icon", "chat-image"] },
+        "dataUrl": { "type": "string", "minLength": 10, "maxLength": 220000 },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "sizeBytes": { "type": "integer" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "kind", "dataUrl", "mimeType", "sizeBytes", "uploadedBy", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual chat message supporting replies, emoji reactions, shared media/file attachments, and extracted links.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "senderHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "senderAvatarId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "isDeleted": { "type": "boolean" },
+        "replyTo": { "type": "object" },
+        "reactions": { "type": "object" },
+        "attachment": { "type": "object" },
+        "links": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId", "senderId", "senderName", "senderHandle",
+        "senderAvatarId", "text", "isDeleted", "createdAt"
+      ]
+    },
+    "GroupInvite": {
+      "title": "GroupInvite",
+      "description": "Revocable group invitation record allowing signed-in users with the code to preview and join a group.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "groupDescription": { "type": "string", "maxLength": 240 },
+        "avatarColor": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "iconUrl": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "conversationId", "groupTitle", "groupDescription", "avatarColor", "createdBy", "revoked", "createdAt", "updatedAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "User-submitted moderation report for groups, users, or messages.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["group", "user", "message", "post"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterId", "targetType", "targetId", "reason", "details", "status", "createdAt"]
+    },
+    "SenpaiConversation": {
+      "title": "SenpaiConversation",
+      "description": "Private per-user SENPAI AI conversation metadata with rolling context summary and TTL expiration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "summarizedUpToCount": { "type": "integer" },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "subscriptionTier": { "type": "string", "enum": ["free", "plus", "elite"] },
+        "retentionType": { "type": "string", "enum": ["conversation_ttl"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "uid", "title", "summary", "summarizedUpToCount", "messageCount",
+        "lastMessagePreview", "subscriptionTier", "retentionType",
+        "createdAt", "updatedAt", "lastActivityAt", "expiresAt"
+      ]
+    },
+    "SenpaiMessage": {
+      "title": "SenpaiMessage",
+      "description": "Individual message inside a user's private SENPAI conversation with matching expiration timestamp.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "model": { "type": "string", "maxLength": 80 },
+        "tokenCount": { "type": "integer" },
+        "toolsUsed": { "type": "array", "description": "Bounded list of up to 8 tool names invoked." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "uid", "role", "content", "createdAt", "expiresAt"]
+    },
+    "SenpaiMemory": {
+      "title": "SenpaiMemory",
+      "description": "Explicitly user-approved long-term memory entry for SENPAI personalization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "category": { "type": "string", "enum": ["preference", "anime", "personal", "goal", "general"] },
+        "sourceConversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "content", "category", "createdAt", "updatedAt"]
+    },
+    "SenpaiSettings": {
+      "title": "SenpaiSettings",
+      "description": "Private per-user SENPAI privacy, memory, watchlist sharing, and response style preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memoryEnabled": { "type": "boolean" },
+        "shareWatchlist": { "type": "boolean" },
+        "responseStyle": { "type": "string", "enum": ["balanced", "concise", "detailed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "memoryEnabled", "shareWatchlist", "responseStyle", "updatedAt"]
+    },
+    "WatchProviderDoc": {
+      "title": "WatchProviderDoc",
+      "description": "Admin-managed verified official YouTube anime distributor/channel metadata for ANIKORA WATCH.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "channelId": { "type": "string", "minLength": 24, "maxLength": 24, "pattern": "^UC[a-zA-Z0-9_\\-]{22}$" },
+        "channelHandle": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "channelUrl": { "type": "string", "minLength": 10, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["muse-india", "ani-one-india", "other"] },
+        "supportedRegions": { "type": "array", "description": "Bounded list of up to 30 ISO region codes or GLOBAL." },
+        "verifiedOfficial": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "channelId", "channelHandle", "channelUrl",
+        "category", "supportedRegions", "verifiedOfficial", "verifiedAt", "updatedBy", "updatedAt"
+      ]
+    },
+    "WatchEpisodeDoc": {
+      "title": "WatchEpisodeDoc",
+      "description": "Admin-managed verified official YouTube anime episode record linked to an AniList anime ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anilistId": { "type": "integer" },
+        "animeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "channelId": { "type": "string", "minLength": 24, "maxLength": 24, "pattern": "^UC[a-zA-Z0-9_\\-]{22}$" },
+        "youtubeVideoId": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]{11}$" },
+        "seasonNumber": { "type": "integer" },
+        "episodeNumber": { "type": "integer" },
+        "episodeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "language": { "type": "string", "enum": ["Hindi", "English", "Japanese", "Tamil", "Telugu", "Other"] },
+        "subtitles": { "type": "string", "maxLength": 80 },
+        "regions": { "type": "array", "description": "Bounded list of up to 30 ISO region codes or GLOBAL." },
+        "availabilityType": { "type": "string", "enum": ["free", "paid"] },
+        "verificationStatus": { "type": "string", "enum": ["verified", "unverified", "unavailable", "embed_disabled", "region_restricted"] },
+        "lastVerifiedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "embeddable": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "anilistId", "animeTitle", "providerId", "providerName", "channelId",
+        "youtubeVideoId", "seasonNumber", "episodeNumber", "episodeTitle", "language",
+        "regions", "availabilityType", "verificationStatus", "lastVerifiedAt", "embeddable",
+        "updatedBy", "updatedAt"
+      ]
+    },
+    "WatchHistoryDoc": {
+      "title": "WatchHistoryDoc",
+      "description": "Private per-user ANIKORA WATCH episode progress and continue-watching record keyed by AniList ID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anilistId": { "type": "integer" },
+        "animeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "coverImageUrl": { "type": "string", "maxLength": 500 },
+        "lastEpisodeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastSeasonNumber": { "type": "integer" },
+        "lastEpisodeNumber": { "type": "integer" },
+        "lastEpisodeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "lastProviderId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "lastProviderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastLanguage": { "type": "string", "enum": ["Hindi", "English", "Japanese", "Tamil", "Telugu", "Other"] },
+        "progressSeconds": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "completedEpisodeIds": { "type": "array", "description": "Bounded list of up to 200 completed episode IDs." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "anilistId", "animeTitle", "coverImageUrl", "lastEpisodeId",
+        "lastSeasonNumber", "lastEpisodeNumber", "lastEpisodeTitle",
+        "lastProviderId", "lastProviderName", "lastLanguage",
+        "progressSeconds", "durationSeconds", "completedEpisodeIds", "updatedAt"
+      ]
+    },
+    "WatchReportDoc": {
+      "title": "WatchReportDoc",
+      "description": "User-submitted report for unavailable, non-embeddable, region-blocked, or mislabeled watch episodes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "episodeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anilistId": { "type": "integer" },
+        "animeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "youtubeVideoId": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]{11}$" },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "enum": ["unavailable", "embed_disabled", "region_blocked", "wrong_episode", "wrong_language"] },
+        "details": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "episodeId", "anilistId", "animeTitle", "youtubeVideoId",
+        "providerName", "reporterId", "reason", "details", "status", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private user account documents containing PII (email, private location) and privacy settings."
+    },
+    "/users/{uid}/chatStates/{conversationId}": {
+      "schema": { "$ref": "#/entities/ChatReadState" },
+      "description": "Private per-user read cursors, mute, pin, archive, and mark-unread preferences."
+    },
+    "/users/{uid}/blockedUsers/{targetUid}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Private per-user blocked accounts list."
+    },
+    "/users/{uid}/outgoingFollowRequests/{targetUid}": {
+      "schema": { "$ref": "#/entities/OutgoingFollowRequest" },
+      "description": "Private index of pending follow requests sent by this user."
+    },
+    "/users/{uid}/watch_history/{animeId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryDoc" },
+      "description": "Private per-user ANIKORA WATCH episode progress and continue-watching history."
+    },
+    "/users/{uid}/senpai_conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/SenpaiConversation" },
+      "description": "Private per-user SENPAI AI conversation threads with compact summaries and TTL expiration."
+    },
+    "/users/{uid}/senpai_conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SenpaiMessage" },
+      "description": "Private per-user SENPAI AI messages scoped to a parent conversation."
+    },
+    "/users/{uid}/senpai_memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/SenpaiMemory" },
+      "description": "Explicitly user-approved long-term memories retained independently of conversation TTL."
+    },
+    "/users/{uid}/senpai_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SenpaiSettings" },
+      "description": "Private per-user SENPAI privacy, memory, and personalization preferences."
+    },
+    "/watch_providers/{providerId}": {
+      "schema": { "$ref": "#/entities/WatchProviderDoc" },
+      "description": "Publicly readable, admin-managed verified official YouTube anime providers."
+    },
+    "/watch_episodes/{episodeId}": {
+      "schema": { "$ref": "#/entities/WatchEpisodeDoc" },
+      "description": "Publicly readable, admin-managed verified official YouTube anime episode records."
+    },
+    "/watch_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/WatchReportDoc" },
+      "description": "User-submitted broken/unavailable watch episode reports reviewed by platform admins."
+    },
+    "/publicProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "PII-free public social profiles powering discovery, profiles, follows, and chats."
+    },
+    "/publicProfiles/{uid}/media/{assetId}": {
+      "schema": { "$ref": "#/entities/ProfileMediaAsset" },
+      "description": "Profile avatar and banner fallback image assets."
+    },
+    "/publicProfiles/{uid}/followers/{followerUid}": {
+      "schema": { "$ref": "#/entities/FollowEdge" },
+      "description": "Followers edge list gated by profile privacy."
+    },
+    "/publicProfiles/{uid}/following/{followingUid}": {
+      "schema": { "$ref": "#/entities/FollowEdge" },
+      "description": "Following edge list gated by profile privacy."
+    },
+    "/publicProfiles/{uid}/followRequests/{requesterUid}": {
+      "schema": { "$ref": "#/entities/FollowRequest" },
+      "description": "Pending incoming follow requests for a private account."
+    },
+    "/handles/{handleKey}": {
+      "schema": { "$ref": "#/entities/HandleClaim" },
+      "description": "Unique handle reservation registry."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "Social home feed posts supporting text, image, and future rich formats."
+    },
+    "/posts/{postId}/likes/{uid}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Per-user likes on a social post."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments on a social post."
+    },
+    "/posts/{postId}/media/{assetId}": {
+      "schema": { "$ref": "#/entities/PostMediaAsset" },
+      "description": "Post image fallback assets gated by parent post visibility."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Platform admin registry controlling official ANIKORA Announcements broadcasts."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "DM, Group, and permanent ANIKORA Announcements conversation metadata."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time message history subcollection with replies, reactions, and shared media."
+    },
+    "/conversations/{conversationId}/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/ConversationAsset" },
+      "description": "Authorized group icons and media fallback assets gated by conversation membership."
+    },
+    "/groupInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/GroupInvite" },
+      "description": "Revocable group invite links for joining groups across accounts."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "User, group, message, and post abuse reports."
+    }
+  }
+}
